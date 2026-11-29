@@ -1,7 +1,9 @@
 // Éléfiches — déroulement d'une session : quelles fiches, dans quel ordre, sous quelle forme.
 // Les questions se répondent par un choix ou par une réponse courte écrite (un mot ou une expression).
 import { review, isNew, isDue, boxOf, HERD_BOX, known } from './scheduler.js';
-import { check, variants, articleOf, visible } from './match.js';
+import { check, variants, articleOf, visible, unheld } from './match.js';
+import { kindOf, isVerb, takesHolder } from './kinds.js';
+export { kindOf };
 import { spec, LIMITS } from './levels.js';
 
 const shuffle = (a, rnd) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -53,11 +55,8 @@ const apos = s => s.replace(/[’`´]/g, "'");
 // (« une ___ » devant un masculin) et son début (« l'___ » ou « an ___ » devant une consonne). Les mots proposés
 // ensemble partagent donc ces trois traits, et de préférence le thème : il ne reste que le sens pour choisir.
 const ARTS = /^(?:un|une|des|du|le|la|les|l'|a|an|the|to|el|los|las|una|unos|unas)(?:\s+|(?<=')\s*)/i;
-// Catégorie grammaticale d'une fiche. Celle du paquet (« pos ») fait foi, quelle que soit son écriture ; à défaut elle
-// est déduite du mot (article, « to »), puis de sa place dans ses phrases d'exemple, puis de sa terminaison.
+// Catégorie d'une fiche : voir kinds.js. Celle du paquet (« pos ») fait foi, quelle que soit son écriture.
 // Deux mots ne sont proposés ensemble que s'ils ont la même catégorie : c'est une règle, pas une préférence.
-const POS = [['nom', /^(n\b|nom|noun|sust|subst)/i], ['verbe', /^(v\b|verb)/i], ['adjectif', /^adj/i], ['adverbe', /^adv/i], ['expression', /^(expr|locution|phrase|idiom|frase)/i],
-  ['préposition', /^pr[ée]p/i], ['conjonction', /^conj/i], ['pronom', /^pron/i], ['déterminant', /^(d[ée]t|article)/i], ['nombre', /^(num|nombre|chiffre|number)/i], ['interjection', /^interj/i]];
 const BEFORE = {      // le mot qui précède la forme étudiée, dans une phrase d'exemple
   nom: /(?:^|[\s'’])(?:le|la|les|l|un|une|des|du|au|aux|mon|ma|mes|ton|ta|tes|son|sa|ses|notre|nos|votre|vos|leur|leurs|ce|cet|cette|ces|quel|quelle|the|a|an|my|your|his|her|its|our|their|this|that|these|those|some|el|los|las|unos|unas|mi|mis|tu|tus|su|sus|este|esta|del|al)['’]?\s*$/i,
   verbe: /(?:^|[\s'’])(?:je|j|tu|il|elle|on|nous|vous|ils|elles|ne|n|i|you|he|she|it|we|they|to|will|can|could|must|should|don't|doesn't|didn't|yo|tú|él|ella|nosotros|ellos|ellas|no|me|te|se)['’]?\s*$/i,
@@ -71,6 +70,8 @@ const PREP = {
   en: 'in on at for since during until till by from to with without before after between among under over above below into onto through across towards toward against near of off',
   es: 'a al de del en con sin por para desde durante hasta sobre entre hacia ante tras bajo contra según',
 };
+// Particules adverbiales les plus courantes des verbes à particule anglais : elles servent seulement à proposer un classement.
+const PARTICLES = 'up down on off in out away back over around round through along apart aside forward together about by'.split(' ');
 const PREP_END = { fr: ['de', 'd', 'à', 'au', 'aux', 'du', 'des'], en: ['of', 'to', 'from', 'with'], es: ['de', 'a', 'del', 'al'] };
 const PREP_PHRASE = { fr: ['il y a'], en: [], es: ['hace'] };
 // Premier mot des locutions prépositives courantes : « près de », « grâce à », « because of », « cerca de ».
@@ -95,11 +96,6 @@ function closedClass(word, lang) {
 // L'article qui annonce un nom, langue par langue : « a menudo » n'est pas un nom en espagnol, « de la paperasse » en est un en français.
 const ART_OF = { fr: /^(?:un|une|des|du|le|la|les|de la|de l'|l')(?:\s+|(?<=')\s*)\S/i, en: /^(?:a|an|the)\s+\S/i, es: /^(?:el|la|los|las|un|una|unos|unas)\s+\S/i };
 const hints = new WeakMap();
-const posOf = c => { const pos = typeof c.pos === 'string' ? c.pos.trim() : ''; return pos ? (POS.find(([, re]) => re.test(pos)) || [pos.toLowerCase()])[0] : ''; };
-// Catégorie grammaticale d'une fiche : celle que le paquet ou l'enseignant a donnée, et rien d'autre. L'application ne
-// devine jamais : une fiche sans catégorie reste « autre », n'a aucune question à choix, et l'enseignant est invité à la
-// classer (écran « Classer les mots »).
-export const kindOf = c => posOf(c) || 'autre';
 // Suggestion de catégorie, montrée à l'enseignant dans l'écran de classement. Elle ne sert à aucun exercice tant qu'il
 // ne l'a pas confirmée.
 export function suggestKind(c, lang = 'fr') {
@@ -107,12 +103,24 @@ export function suggestKind(c, lang = 'fr') {
   if (known && known.sig === sig) return known.kind;
   const put = kind => { hints.set(c, { sig, kind }); return kind; };
   const word = apos(String(c.word || '')).replace(/\s\([^)]*\)/g, '').trim(), parts = word.split(/\s+/);
+  // Suggestions pour les verbes à construction, toujours à confirmer. Le mot d'attente et sa place sont les seuls
+  // indices sûrs : « to turn something on » (le complément entre le verbe et une particule), « to put up with someone »
+  // (deux mots après le verbe), « to look after someone », « penser à quelqu'un », « soñar con algo » (une préposition,
+  // puis le complément). Sans mot d'attente, un verbe de plusieurs mots est proposé comme « verbe ».
+  const l2 = String(lang || '').slice(0, 2), low = word.toLowerCase(), bare = unheld(low), held = bare !== low, after = bare.split(/\s+/).slice(1);
+  if (l2 !== 'en' && (/^(?:se\s|s')/i.test(word) || (l2 === 'es' && /^\S+(?:ar|er|ir)se(?:\s|$)/i.test(word)))) return put('verbe pronominal');
+  if (l2 === 'en' && /^to\s/.test(low) && held) {
+    const words = after.slice(1), between = /^to\s+\S+\s+(?:some\w+|sb|sth|smb|smth)\s/.test(low);
+    if (words.length === 1 && between && PARTICLES.includes(words[0])) return put('verbe à particule');
+    if (words.length === 2 && !between && PARTICLES.includes(words[0]) && setOf(PREP, 'en').has(words[1])) return put('verbe à particule');
+    if (words.length === 1 && !between && setOf(PREP, 'en').has(words[0])) return put('verbe à préposition');
+  }
   if (/^(?:to|se)\s/i.test(word) || /^s'/i.test(word)) return put('verbe');
   // « Le (jour ou date) », rangé par l'enseignant parmi les prépositions de temps : il se choisit contre « en », « à », « au ».
   const closed = closedClass(word, lang); if (closed) return put(closed === 'déterminant' && /pr[ée]posi/i.test(c.theme || '') ? 'préposition' : closed);
   if ((ART_OF[lang] || ARTS).test(word)) return put('nom');      // « de la paperasse » : article partitif
   const end = VERB_END[lang] || VERB_END.fr;
-  if (parts.length > 1) return put(end.test(parts[0]) && end.source !== '^$' ? 'verbe' : 'expression');
+  if (parts.length > 1) return put(end.test(parts[0]) && end.source !== '^$' ? (held && after.length === 1 && setOf(PREP, l2).has(after[0]) ? 'verbe à préposition' : 'verbe') : 'expression');
   // Un seul mot, sans article : sa place dans les phrases d'exemple tranche.
   const votes = { nom: 0, verbe: 0, adjectif: 0 };
   for (const cl of (c.clozes || []).slice(0, 4)) { const before = apos(cl.text.slice(0, cl.spans[0].start)); for (const k in votes) if (BEFORE[k].test(before)) { votes[k]++; break; } }
@@ -359,7 +367,13 @@ export function exampleOrder(card, box, turn = 0) {
 // opts.help : aide maximale à l'écriture (rattrapage). opts.gate : impose le rappel de tête (aperçu des exercices).
 export function buildActivity(deck, card, box, rnd = Math.random, { force = null, prefer = [], contrast = null, help = false, gate = false, audio = false, vary = false, turn = 0, mixed = false } = {}) {
   const mean = c => meaning(c, deck.help), L = spec(deck), lures = L.options - 1;
+  const holds = takesHolder(kindOf(card, deck.lang));
   const typable = c => c && !c.multi && c.n <= 3 && !!visible(c.answer), discontinuous = /…|\.\.\./.test(card.word);
+  // Verbe à particule : un trou qui ne prend que le verbe (« turn » dans « Turn the light on. ») laisserait la particule
+  // à l'écran, alors que c'est elle qu'il faut retenir. La phrase à trous n'est proposée à l'écrit que si le trou
+  // contient le verbe entier ; sinon l'étudiant écrit le verbe d'après son sens.
+  const words = unheld(apos(card.bare).toLowerCase()).replace(ARTICLE, '').trim().split(/\s+/).length;
+  const whole = c => kindOf(card, deck.lang) !== 'verbe à particule' || c.n >= words;
   const first = card.clozes.find(c => card.examples[0] && c.text === apos(card.examples[0]));      // phrase à trous du premier exemple
   // Ordre des phrases pour cette rencontre. En séance, il suit le nombre de révisions ; ailleurs (défi, aperçu), le départ est tiré au sort.
   const exs = card.examples.map(apos), rank = exampleOrder(card, box, vary ? turn : card.clozes.length ? Math.floor(rnd() * exs.length) : 0);
@@ -369,7 +383,7 @@ export function buildActivity(deck, card, box, rnd = Math.random, { force = null
   // le mot piège est donné à sa forme de base lui aussi. Si la réponse est fléchie (« embauché », « cows »), il faut une
   // forme du mot piège qui se termine de la même façon (« licencié », « pigs »). Aucune forme convenable : la fiche n'est
   // pas proposée, plutôt qu'un mot qui ne tiendrait pas dans la phrase.
-  const lemma = c => apos(c.bare).replace(/^de (?:la\s+|l')/i, '').replace(ARTICLE, '').trim(), count = x => x.trim().split(/\s+/).length, verb = kindOf(card, deck.lang) === 'verbe', last = x => shapeOf(x, deck.lang, verb);
+  const lemma = c => apos(c.bare).replace(/^de (?:la\s+|l')/i, '').replace(ARTICLE, '').trim(), count = x => x.trim().split(/\s+/).length, verb = isVerb(kindOf(card, deck.lang)), last = x => shapeOf(x, deck.lang, verb);
   const formFor = (answer, d) => {
     const base = answer.toLowerCase() === lemma(card).toLowerCase();
     const pool = base ? [lemma(d)] : d.clozes.filter(x => !x.multi).map(x => lowerFirst(x.answer, d.word)).filter(f => f.toLowerCase() !== lemma(d).toLowerCase() && last(f) === last(answer));
@@ -379,7 +393,7 @@ export function buildActivity(deck, card, box, rnd = Math.random, { force = null
   // Une seule forme par question pour une fiche qui en a deux ; elle alterne d'une révision à l'autre.
   const forms = formsOf(card, deck.lang), fi = forms.length ? (hashInt(card.id) + box + turn) % forms.length : 0, form = forms[fi] || null;
   const one = d => { const f = d.id === card.id ? forms : formsOf(d, deck.lang); return f.length ? f[Math.min(fi, f.length - 1)].text : d.bare; };
-  const asked = form ? { both: variants(card.word), ask: form.gender, say: form.text } : {};
+  const asked = form ? { both: variants(card.word, holds), ask: form.gender, say: form.text } : {};
   // Genre connu de la forme demandée (pour juger l'article quand celui de la fiche ne le montre pas : « l'addition »),
   // et consigne : là où l'article est exigé, la question le dit (« Écris le mot avec son article »).
   const sex = form ? form.gender : genderOf(card), lang2 = String(deck.lang || '').slice(0, 2), kind = kindOf(card, deck.lang);
@@ -389,7 +403,7 @@ export function buildActivity(deck, card, box, rnd = Math.random, { force = null
     const keep = contrast && contrast.text !== answer ? [contrast] : ds;
     return { answer, options: shuffle([answer, ...keep.map(d => d.text)], rnd), from: Object.fromEntries(keep.filter(d => d.id).map(d => [d.text, d.id])), ...extra };
   };
-  const written = (c, extra = {}) => (typable(c) ? { cloze: c, answer: c.answer, accepted: [c.answer], lemmas: variants(card.word), hint: hint(c.answer), kind, gender: forms.length ? '' : genderOf(card), ...extra } : null);
+  const written = (c, extra = {}) => (typable(c) ? { cloze: c, answer: c.answer, accepted: [c.answer], lemmas: variants(card.word, holds), hint: hint(c.answer), kind, gender: forms.length ? '' : genderOf(card), ...extra } : null);
   // Aux niveaux A1 et A2, le sens se choisit parmi des images quand le paquet en a assez : une définition en langue
   // apprise est elle-même difficile à lire pour un débutant.
   const meanings = extra => {
@@ -405,7 +419,7 @@ export function buildActivity(deck, card, box, rnd = Math.random, { force = null
     qcm: () => meanings({}),
     // Écoute : le mot est entendu, pas montré. L'étudiant choisit son sens, ou l'écrit.
     listen: () => (sayable ? meanings({ listen: true, ...(form ? { say: form.text } : {}) }) : null),
-    'listen-type': () => (discontinuous || !sayable ? null : (v => (v.length ? { answer: form ? form.text : card.word, accepted: v, hint: hint(v[0]), listen: true, ...asked, ask: '', gender: sex, kind } : null))(variants(form ? form.text : card.word).filter(visible))),      // la forme entendue : inutile de la nommer
+    'listen-type': () => (discontinuous || !sayable ? null : (v => (v.length ? { answer: form ? form.text : card.word, accepted: v, hint: hint(v[0]), listen: true, ...asked, ask: '', gender: sex, kind } : null))(variants(form ? form.text : card.word, holds).filter(visible))),      // la forme entendue : inutile de la nommer
     // Oral : l'étudiant dit le mot à partir de son sens, compare avec la voix, puis répète une phrase en même temps qu'elle.
     speak: () => {
       const cloze = turnClozes.find(c => !c.multi) || null, model = cloze ? cloze.text : exs[rank[0]] || '';
@@ -428,9 +442,9 @@ export function buildActivity(deck, card, box, rnd = Math.random, { force = null
       const rest = distractors(deck, card, lures, rnd, d => (d.id === card.id ? answer : formFor(answer, d)), prefer, { form: true, strict: tightGap(c, deck.lang), gender: kindOf(card, deck.lang) === 'nom' && genderGap(c, deck.lang), number: kindOf(card, deck.lang) === 'nom', mixed, sense: mean }).filter(d => !own.includes(d.text));
       return choice(answer, [...mine, ...rest].slice(0, lures), { cloze: c });
     },
-    'cloze-type': () => written(turnClozes.find(typable)),
+    'cloze-type': () => written(turnClozes.find(c => typable(c) && whole(c))),
     'situation-type': () => (card.situation ? written(first, { situation: card.situation }) : null),
-    type: () => (discontinuous || isNumber(card.definition) ? null : (v => (v.length ? { answer: form ? form.text : card.word, accepted: v, hint: hint(v[0]), ...asked, gender: sex, kind, art: wantsArticle(v) } : null))(variants(form ? form.text : card.word).filter(visible))),
+    type: () => (discontinuous || isNumber(card.definition) ? null : (v => (v.length ? { answer: form ? form.text : card.word, accepted: v, hint: hint(v[0]), ...asked, gender: sex, kind, art: wantsArticle(v) } : null))(variants(form ? form.text : card.word, holds).filter(visible))),
     order: () => {
       for (const text of rank.map(i => exs[i])) {
         const raw = chunks(text, L.chunks);

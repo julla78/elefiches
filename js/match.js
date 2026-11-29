@@ -26,23 +26,48 @@ export function noArt(s) {
   return r || s;
 }
 
+// ---------- Mots d'attente ----------
+// « To put up with someone », « penser à quelqu'un », « soñar con algo » : le mot d'attente tient la place du complément.
+// Il est montré sur la fiche et n'est jamais exigé dans la réponse. Les mots d'une même ligne se valent (« someone »,
+// « somebody », « sb »). Ce traitement n'est appliqué qu'aux fiches dont la catégorie l'admet (voir takesHolder, dans
+// kinds.js) : ailleurs, « something », « algo » ou « quelqu'un » sont des mots comme les autres.
+const HOLDERS = [['someone', 'somebody', 'sb', 'smb'], ['something', 'sth', 'smth'], ["quelqu'un", 'qqn', 'qn'], ['quelque chose', 'qqch', 'qqc', 'qch'], ['alguien', 'algn'], ['algo']];
+const holderRe = list => new RegExp('(\\s)(?:' + [...list].sort((a, b) => b.length - a.length).join('|') + ')\\.?(?=\\s|$)', 'g');
+const HOLD = holderRe(HOLDERS.flat());
+// Forme sans mot d'attente. v est déjà normalisée (norm). Le premier mot n'est jamais retiré (« something else »), et
+// une forme qui ne garderait rien reste entière.
+export function unheld(v) {
+  return v.replace(HOLD, '$1').replace(/\s+/g, ' ').trim() || v;
+}
+export const isHolder = token => HOLDERS.some(set => set.includes(String(token).replace(/\.$/, '')));
+// Les deux écritures acceptées, et elles seules : sans le mot d'attente, ou avec lui à sa place (lui ou un mot qui le vaut).
+function held(v) {
+  const bare = unheld(v);
+  if (bare === v) return [v];
+  const out = [bare, v];
+  for (const set of HOLDERS) { const re = holderRe(set); if (re.test(v)) for (const h of set) out.push(v.replace(holderRe(set), '$1' + h)); }
+  return [...new Set(out)];
+}
+
 // Formes acceptées pour une fiche : « Un patron / une patronne », « Être recruté(e) », « En (durée) ».
-export function variants(word) {
+// holds : la fiche est d'une catégorie où le complément s'écrit avec un mot d'attente, jamais exigé.
+export function variants(word, holds = false) {
   const out = new Set();
+  const add = v => { for (const x of holds ? held(v) : [v]) out.add(x); };
   for (let part of String(word).split(/\s+\/\s+/)) {
     const base = part.replace(/\s\([^)]*\)/g, '').trim();   // glose entre parenthèses
     if (/\([^)\s]+\)/.test(base)) {                          // suffixe facultatif collé : (e)
-      out.add(norm(base.replace(/\(([^)\s]+)\)/g, '')));
-      out.add(norm(base.replace(/\(([^)\s]+)\)/g, '$1')));
-    } else out.add(norm(base));
+      add(norm(base.replace(/\(([^)\s]+)\)/g, '')));
+      add(norm(base.replace(/\(([^)\s]+)\)/g, '$1')));
+    } else add(norm(base));
   }
   out.delete('');
   return [...out];
 }
 
 // Mots-noyaux d'une fiche, sans article : servent à repérer le mot dans les exemples.
-export function heads(word) {
-  return [...new Set(variants(word).map(noArt))];
+export function heads(word, holds = false) {
+  return [...new Set(variants(word, holds).map(noArt))];
 }
 
 function lev1(a, b) {                       // vrai si la distance d'édition vaut 1 au plus
@@ -263,7 +288,7 @@ function findRunAny(T, hs, from) {
 }
 
 // Cherche le mot de la fiche dans une phrase d'exemple.
-export function findSpans(sentence, word) {
+export function findSpans(sentence, word, holds = false) {
   const T = tokens(sentence);
   const raw = String(word).split(/\s+\/\s+/);
   for (const part of raw) {
@@ -279,13 +304,13 @@ export function findSpans(sentence, word) {
       if (ok && spans.length) return { spans, multi: true, n: spans.length };
       continue;
     }
-    const hs = noArt(norm(base)).split(' ');
-    const r = findRunAny(T, hs, 0);
+    // Le mot d'attente n'est pas dans la phrase : on y cherche « put up with », pas « put up with someone ».
+    const r = findRunAny(T, noArt(holds ? unheld(norm(base)) : norm(base)).split(' '), 0);
     if (r) return { spans: [{ start: r.start, end: r.end }], multi: false, n: r.n };
   }
   // Repli pour les expressions : on ne masque que le mot le plus long (« soif » dans « J'ai soif »).
   for (const part of raw) {
-    const hs = heads(part).flatMap(h => h.split(' ')).filter(h => h.length >= 3).sort((a, b) => b.length - a.length);
+    const hs = heads(part, holds).flatMap(h => h.split(' ')).filter(h => h.length >= 3 && !(holds && isHolder(h))).sort((a, b) => b.length - a.length);
     for (const h of hs) {
       const r = findRunAny(T, [h], 0);
       if (r) return { spans: [{ start: r.start, end: r.end }], multi: false, n: 1 };
@@ -297,12 +322,12 @@ export function findSpans(sentence, word) {
 // Toutes les phrases à trous possibles pour une fiche.
 // Si le paquet a marqué le mot dans l'exemple (« Mon dossier [stood out] parmi… »), cette marque fait foi :
 // aucune devinette sur les formes conjuguées ou irrégulières. Sinon, le mot est cherché dans la phrase.
-export function clozes(card) {
+export function clozes(card, holds = false) {
   const out = [];
   (card.examples || []).forEach((ex, i) => {
     const s = ex.replace(/[’`´]/g, "'"), m = card.marks?.[i];
     if (m && m[1] > m[0] && m[1] <= s.length) { out.push({ text: s, spans: [{ start: m[0], end: m[1] }], answer: s.slice(m[0], m[1]), multi: false, n: s.slice(m[0], m[1]).trim().split(/\s+/).length }); return; }
-    const f = findSpans(ex, card.word);
+    const f = findSpans(ex, card.word, holds);
     if (!f) return;
     const answer = f.spans.map(sp => s.slice(sp.start, sp.end)).join(' … ');
     out.push({ text: s, spans: f.spans, answer, multi: f.multi, n: f.n });

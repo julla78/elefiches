@@ -4,6 +4,7 @@ import { deckFromCSV, deckFromJSON, deckFromAnki, mergeDecks, audit, REGISTERS, 
 import { summary, boxOf, dueInDays, isNew, isDue, stageOf, HERD_BOX, shiftProgress, nextDueIn } from './scheduler.js';
 import { Session, Challenge, Tour, Placement, meaning, gloss, pickNew, judge, roomFor, buildActivity, ANCHOR_BOX, SELF, kindOf, suggestKind, genderOf, needsGender, GENDERED_LANGS } from './session.js';
 import { clozeParts, norm, noAcc, noArt, diffParts, remark, spoken, slug } from './match.js';
+import { KINDS, kindsFor, alsoOf, withAlso, dualOf, kindExample } from './kinds.js';
 import { unzip, typeOf } from './zip.js';
 import { buildPrompts, GRIDS, gridOf } from './prompts.js';
 import { openSqlite } from './sqlite.js';
@@ -794,8 +795,19 @@ const banners = () => `${store.isPersistent() ? '' : `<p class="banner warn">${t
   ${S.notice?.sort && TEACHER && S.view !== 'sort' ? `<p class="banner warn" role="status">${t('sortAlert', +S.notice.sort.n || 0)} <button type="button" class="secondary small" data-action="sort" data-id="${esc(String(S.notice.sort.id))}">${t('sortBtn')}</button></p>` : ''}`;
 
 // Catégories proposées à l'enseignant, dans l'éditeur de fiche et dans l'écran de classement.
-const KINDS = ['nom', 'verbe', 'adjectif', 'adverbe', 'préposition', 'déterminant', 'pronom', 'conjonction', 'expression'];
 const kindName = k => (Object.hasOwn(STR.fr, 'pos_' + k) ? t('pos_' + k) : esc(k));
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+// Sélecteur de catégorie : trois blocs, et seulement les catégories qui existent dans la langue du paquet. Chaque choix
+// se comprend sans le nom de son bloc (tous les lecteurs d'écran ne l'annoncent pas). Une catégorie déjà portée par la
+// fiche mais absente de la liste (venue d'un paquet, ou d'une autre langue) reste proposée : elle n'est jamais changée
+// sans que l'enseignant le décide.
+const kindOptions = (lang, current, first) => {
+  const groups = kindsFor(lang), known = groups.some(([, ks]) => ks.includes(current));
+  return `<option value="">${first}</option>${groups.map(([g, ks]) => `<optgroup label="${esc(t('posGroup_' + g))}">${ks.map(k => `<option value="${esc(k)}"${current === k ? ' selected' : ''}>${cap(kindName(k))}</option>`).join('')}</optgroup>`).join('')}${current && !known ? `<option value="${esc(current)}" selected>${cap(kindName(current))}</option>` : ''}`;
+};
+// « Les catégories, avec un exemple » : une ligne par catégorie, l'exemple dans la langue du paquet.
+const kindHelp = lang => `<details class="more kindhelp"><summary>${t('kindHelp')}</summary><p class="sethint">${t('kindHelpNote')}</p>${kindsFor(lang).map(([g, ks]) => `<h3>${t('posGroup_' + g)}</h3>
+  <dl class="kinds">${ks.map(k => `<dt>${cap(kindName(k))}</dt>${Object.hasOwn(STR.fr, 'posDef_' + k) ? `<dd>${t('posDef_' + k)}</dd>` : ''}${kindExample(k, lang) ? `<dd class="ex" lang="${esc(lang)}">${esc(kindExample(k, lang))}</dd>` : ''}`).join('')}</dl>`).join('')}</details>`;
 // Ce qu'il reste à compléter à la main dans un paquet : fiches sans catégorie, noms sans genre (français, espagnol).
 const unsorted = d => d.cards.filter(c => kindOf(c) === 'autre');
 const ungendered = d => d.cards.filter(c => needsGender(c, d.lang));
@@ -1046,7 +1058,7 @@ function auditView(d) {
   if (!found.length) return `<p class="audit ok">${t('auOk')}</p>`;
   // Chaque remarque dit quoi faire, et chaque mot est un bouton qui ouvre sa fiche : l'enseignant n'a rien à chercher.
   const word = c => `<button type="button" class="chipbtn" data-action="fix-card" data-deck="${esc(d.id)}" data-id="${esc(c.id)}" lang="${esc(d.lang)}">${esc(c.bare)}</button>`;
-  const go = { auNoImage: ['images', 'imgBtn'], auNoKind: ['sort', 'sortBtn'], auNoGender: ['sort', 'sortBtn'] };
+  const go = { auNoImage: ['images', 'imgBtn'], auNoKind: ['sort', 'sortBtn'], auNoGender: ['sort', 'sortBtn'], auKindLang: ['sort', 'sortBtn'] };
   const item = f => `<li><p class="autext">${t(f.key, f.cards.length, d.cards.length, d.level)}</p>
       <p class="audo"><b>${t('auDo')}</b> ${t(f.key + 'Do')}</p>
       ${f.lines?.length ? `<ul class="aulines" lang="${esc(d.lang)}">${f.lines.slice(0, 8).map(x => `<li>${esc(x)}</li>`).join('')}${f.lines.length > 8 ? '<li>…</li>' : ''}</ul>` : ''}
@@ -1099,14 +1111,15 @@ function sortView() {
     ${deckTabs(d, 'sort')}
     ${banners()}
     <section class="card sort" data-sort="kind"><h2>${t('sortKinds')}</h2>
+      ${kindHelp(d.lang)}
       ${todo.length ? `<p class="sethint">${t('sortHow')}</p>
       ${order.map(k => `<fieldset class="sortgroup"><legend>${k === 'autre' ? t('sortNoHint') : t('sortHint', kindName(k))} · ${t('nWords', groups.get(k).length)}</legend>
         <ul class="picks">${groups.get(k).map(c => item(c, 'pick')).join('')}</ul>
         <div class="row"><button type="button" class="link" data-action="sort-all">${t('sortAll')}</button>
         ${k === 'autre' ? '' : `<button type="button" class="primary small" data-action="sort-confirm" data-kind="${esc(k)}">${t('sortConfirm', kindName(k))}</button>`}</div></fieldset>`).join('')}` : `<p class="audit ok">${t('sortKindsOk')}</p>`}
       ${done.length ? `<details class="more"><summary>${t('sortDone', done.length)}</summary>
-        ${[...byKind].map(([k, cs]) => `<fieldset class="sortgroup"><legend>${kindName(k)} · ${t('nWords', cs.length)}</legend><ul class="picks">${cs.map(c => item(c, 'pick')).join('')}</ul></fieldset>`).join('')}</details>` : ''}
-      <div class="sortbar"><label>${t('sortMoveTo')} <select data-sortkind>${KINDS.map(k => `<option value="${esc(k)}">${kindName(k)}</option>`).join('')}</select></label>
+        ${[...byKind].map(([k, cs]) => `<fieldset class="sortgroup"><legend>${cap(kindName(k))} · ${t('nWords', cs.length)}</legend><ul class="picks">${cs.map(c => item(c, 'pick')).join('')}</ul></fieldset>`).join('')}</details>` : ''}
+      <div class="sortbar"><label>${t('sortMoveTo')} <select data-sortkind>${kindOptions(d.lang, '', t('sortChoose'))}</select></label>
         <button type="button" class="primary" data-action="sort-move">${t('sortMove')}</button></div>
     </section>
     ${gendered ? `<section class="card sort" data-sort="gender"><h2>${t('sortGenders')}</h2>
@@ -1120,7 +1133,10 @@ function sortView() {
 async function sortApply(cards, change, text) {
   const d = S.decks.find(x => x.id === S.sortId);
   if (!d || !cards.length) return toast(t('sortNone'));
-  for (const c of cards) change(c);      // catégorie et genre ne touchent aucun champ calculé : inutile de repréparer tout le paquet
+  for (const c of cards) change(c);
+  // La catégorie décide si le mot d'attente (« someone ») fait partie du mot : la clé et les phrases à trous sont recalculées.
+  // Le genre, lui, ne touche aucun champ calculé.
+  if (text === 'sortSaved') prepare(d);
   S.notice = { text: t(text, cards.length) }; render();      // l'écran suit le geste tout de suite ; l'enregistrement suit
   await saveDecks();
 }
@@ -1159,7 +1175,7 @@ function editView() {
 function cardView() {
   const d = editing(), c = d.byId[S.cardId] || { translations: {}, examples: [] }, isNew = !d.byId[S.cardId];
   const langs = [...new Set([...Object.keys(LANG_NAMES).filter(l => l !== d.lang), ...Object.keys(c.translations)])];
-  const raw = isNew ? 'autre' : suggestKind(c, d.lang), guessed = Object.hasOwn(STR.fr, 'pos_' + raw) ? t('pos_' + raw) : raw;
+  const raw = isNew ? 'autre' : suggestKind(c, d.lang), guessed = Object.hasOwn(STR.fr, 'pos_' + raw) ? t('pos_' + raw) : esc(raw);
   const art = isNew ? '' : genderOf({ word: c.word });      // genre que l'article de la fiche donne déjà (« un », « une »)
   const field = (name, label, value, attrs = '') => `<label>${label} <input name="${name}" value="${esc(value || '')}" autocomplete="off" ${attrs}></label>`;
   return `<button class="link" data-action="edit" data-id="${d.id}">← ${esc(d.name)}</button>
@@ -1173,8 +1189,9 @@ function cardView() {
       ${field('situation', t('fSit'), c.situation)}${field('distractors', t('fTraps'), (c.distractors || []).join(' | '))}
       <div class="two">${field('theme', t('fTheme'), c.theme)}<label>${t('fReg')} <select name="register">${['', ...REGISTERS, ...(c.register && !REGISTERS.includes(c.register) ? [c.register] : [])].map(r => `<option value="${esc(r)}" ${(c.register || '') === r ? 'selected' : ''}>${r ? regName(r) : t('regNone')}</option>`).join('')}</select></label></div>
       <div class="two">${field('family', t('fFam'), c.family)}${field('ipa', t('fIpa'), c.ipa)}</div>
-      <label>${t('fPos')} <select name="pos">${['', ...KINDS, ...(c.pos && !KINDS.includes(kindOf(c)) ? [kindOf(c)] : [])].map(k => `<option value="${esc(k)}" ${(c.pos ? kindOf(c) : '') === k ? 'selected' : ''}>${k ? kindName(k) : t('posAuto', isNew ? '…' : guessed)}</option>`).join('')}</select></label>
+      <label>${t('fPos')} <select name="pos" data-pos>${kindOptions(d.lang, c.pos ? kindOf(c) : '', t('posAuto', isNew ? '…' : guessed))}</select></label>
       <p class="sethint">${t('fPosHint')}</p>
+      <label class="pick" data-also${c.pos && dualOf(kindOf(c)) ? '' : ' hidden'}><input type="checkbox" name="also"${alsoOf(c) ? ' checked' : ''}> <span>${t(c.pos && dualOf(kindOf(c)) === 'verbe' ? 'fAlsoVerb' : 'fAlsoAux')}</span></label>
       ${GENDERED_LANGS.includes(d.lang) ? `<label>${t('fGender')} <select name="gender">${[['', art ? t('genArt', t('gen_' + art)) : t('genNone')], ['m', t('gen_m')], ['f', t('gen_f')], ['mf', t('gen_mf')]].map(([v, label]) => opt(v, c.gender || '', label)).join('')}</select></label>
       <p class="sethint">${t('fGenderHint')}</p>` : ''}
       ${c.doubt ? field('doubt', t('fDoubt'), c.doubt) : ''}
@@ -1199,7 +1216,7 @@ async function saveCard(form) {
   if (!v('word') || !(v('definition') || Object.keys(translations).length)) { S.notice = { bad: true, text: t('errCard') }; return toast(t('errCard')); }
   const data = { word: v('word'), definition: v('definition') || undefined, translations, examples: v('examples').split(/\n+/).map(x => x.trim()).filter(Boolean),
     situation: v('situation') || undefined, distractors: v('distractors').split('|').map(x => x.trim()).filter(Boolean),
-    theme: v('theme') || undefined, register: v('register') || undefined, family: v('family') || undefined, ipa: v('ipa') || undefined, pos: v('pos') || undefined, gender: v('gender') || undefined, doubt: v('doubt') || undefined,
+    theme: v('theme') || undefined, register: v('register') || undefined, family: v('family') || undefined, ipa: v('ipa') || undefined, pos: withAlso(v('pos'), !!form.also?.checked) || undefined, gender: v('gender') || undefined, doubt: v('doubt') || undefined,
     image: safeUrl(S.draft.image) || undefined, audio: safeUrl(S.draft.audio) || undefined };
   d.demo = false;      // une fiche modifiée : ce n'est plus la démonstration d'origine, elle ne sera jamais remplacée
   const old = d.byId[S.cardId];
@@ -1487,7 +1504,8 @@ const regName = r => (REGISTERS.includes(r) ? t(regKey(r)) : esc(r));
 const infoNote = (text, about) => `<details class="infonote"><summary><span class="info" aria-hidden="true">i</span><span class="vh">${esc(t('moreAbout', about))}</span></summary><p class="infobox">${text}</p></details>`;
 const regNote = c => `<details class="reginfo"><summary><span class="chip">${regName(c.register)}</span><span class="info" aria-hidden="true">i</span><span class="vh">${t('regWhat')}</span></summary>
   <div class="regbox"><p>${t('regIntro')}</p><dl>${REGISTERS.map(r => `<dt${r === c.register ? ' class="on"' : ''}>${t(regKey(r))}</dt><dd>${t(regKey(r) + 'Def')}</dd>`).join('')}</dl></div></details>`;
-const chips = c => `<div class="chips">${c.theme ? `<span class="chip theme">${esc(c.theme)}</span>` : ''}${c.register ? regNote(c) : ''}</div>`;
+// « Aussi auxiliaire », « Aussi verbe » : l'autre nature du mot, avant le registre (ouvert, celui-ci prend toute la largeur).
+const chips = c => `<div class="chips">${c.theme ? `<span class="chip theme">${esc(c.theme)}</span>` : ''}${alsoOf(c) ? `<span class="chip">${t('also_' + alsoOf(c))}</span>` : ''}${c.register ? regNote(c) : ''}</div>`;
 const illus = c => (c.image ? `<img class="illus" src="${esc(c.image)}" alt="">` : '');
 // Image d'appui, plus petite : partout où l'indice donné est le sens du mot, l'image l'accompagne.
 const pic = c => (c.image ? `<img class="illus mid" src="${esc(c.image)}" alt="">` : '');
@@ -2137,7 +2155,7 @@ app.addEventListener('click', e => {
     if (action === 'sort-gender') { const g = b.dataset.g; if (!['m', 'f', 'mf'].includes(g)) return; sortApply(picked('gpick').filter(c => kindOf(c) === 'nom'), c => { c.gender = g; }, 'sortSavedG'); return; }
     // Confirmer un groupe : toutes ses fiches encore sans catégorie. Ranger : seulement les fiches cochées, où qu'elles soient.
     const kind = action === 'sort-confirm' ? b.dataset.kind : app.querySelector('[data-sortkind]')?.value;
-    if (!KINDS.includes(kind)) return;
+    if (!KINDS.includes(kind)) { if (action === 'sort-move') toast(t('sortChooseFirst')); return; }      // « Choisis une catégorie » : rien n'est rangé par défaut
     sortApply(action === 'sort-confirm' ? unsorted(d).filter(c => suggestKind(c, d.lang) === kind) : picked('pick'), c => { c.pos = kind; }, 'sortSaved');
   }
   else if (action === 'images') { if (!TEACHER || !S.decks.some(d => d.id === id)) return; if (S.imgId !== id) { S.sheets = []; S.loose = []; } S.imgId = id; /* les images en attente d'un paquet ne se perdent pas quand on passe par un autre écran */ S.notice = null; S.view = 'images'; window.scrollTo?.(0, 0); render(); }
@@ -2193,6 +2211,11 @@ app.addEventListener('change', e => {
   if (S.locked || sbBusy) return;
   if (e.target.dataset.file) return attach(e.target);
   if (e.target.dataset.remind) { S.remind = { ...S.remind, time: e.target.value || '18:00' }; return saveSettings(); }
+  if (e.target.dataset.pos !== undefined) {      // la case « aussi… » n'existe que pour un verbe, un auxiliaire ou un modal
+    const box = e.target.form?.querySelector('[data-also]'), dual = dualOf(e.target.value);
+    if (box) { box.hidden = !dual; box.querySelector('input').checked = false; if (dual) box.querySelector('span').textContent = t(dual === 'verbe' ? 'fAlsoVerb' : 'fAlsoAux'); }
+    return;
+  }
   if (e.target.dataset.grid) {                 // grille des planches : colonnes ou rangées
     const d = S.decks.find(x => x.id === S.imgId), G = gridOf(d.grid);
     G[e.target.dataset.grid] = +e.target.value; d.grid = `${G.cols}x${G.rows}`;

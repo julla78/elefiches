@@ -874,7 +874,7 @@ t('mots pièges : même nature, même début, même genre, même thème ; rien n
   for (const [pos, k] of [['Nom masculin', 'nom'], ['n.', 'nom'], ['noun', 'nom'], ['Verbe', 'verbe'], ['v.', 'verbe'], ['verbo', 'verbe'], ['adj.', 'adjectif'], ['Adverbe', 'adverbe'], ['locution', 'expression']]) assert.equal(kindOf({ word: 'x', pos }, 'fr'), k, pos);
   const sans = prepare({ name: 'z', lang: 'fr', level: 'A2', cards: [{ word: 'embaucher', definition: 'Donner un travail à quelqu’un.', examples: ['Le patron veut [embaucher] deux personnes.'] }, { word: 'un salaire', definition: 'Argent reçu pour un travail.', examples: ['Mon [salaire] arrive le 30.'] }, { word: 'se lever', definition: 'Sortir du lit.', examples: ['Je [me lève] tôt.'] }] });
   assert.deepEqual(sans.cards.map(c => kindOf(c, 'fr')), ['autre', 'autre', 'autre'], 'catégorie jamais devinée quand le paquet ne la donne pas');
-  assert.deepEqual(sans.cards.map(c => suggestKind(c, 'fr')), ['verbe', 'nom', 'verbe'], 'suggestion montrée à l’enseignant');
+  assert.deepEqual(sans.cards.map(c => suggestKind(c, 'fr')), ['verbe', 'nom', 'verbe pronominal'], 'suggestion montrée à l’enseignant');
 });
 
 t('phrase libre : jusqu’à cinq modèles', () => {
@@ -1787,6 +1787,102 @@ t('rappel : jours du rappel cochés à la main, pré-cochés d’après le plan'
   for (const l of ['fr', 'en', 'es']) { assert.equal(STR[l].dayInitials.length, 7); assert.equal(STR[l].dayNames.length, 7); assert.ok(STR[l].remAdvPlan && STR[l].remAdvFree && STR[l].plcGo_1 && STR[l].plcGo_n.includes('{0}')); assert.equal(STR[l].remThree, undefined); }
   for (const l of ['fr', 'en', 'es']) assert.ok(STR[l].plMomOkSome.includes('{0}') && !/chaque jour|every day|cada día/.test(STR[l].plMomOkSome), 'jours décochés : la phrase ne dit plus « chaque jour »');
   assert.equal(STR.fr.plcSkip, 'Aucun'); assert.equal(STR.fr.plcSkipSome, 'Passer'); assert.equal(STR.fr.plcGo_n.replace(/\u00a0/g, ' '), 'Écrire ces {0} mots');      // l'espace entre le nombre et « mots » est insécable
+});
+
+// Lot « Catégories », sous-lot C1 : les types et leurs noms, les mots d'attente, la double nature.
+t('catégories : types de fiches, mots d’attente jamais exigés, auxiliaires', async () => {
+  const K = await import('../js/kinds.js'), { unheld } = await import('../js/match.js'), { STR } = await import('../js/i18n.js');
+  // Chaque clé se reconnaît elle-même, et sous ses écritures courantes dans les trois langues.
+  for (const k of K.KINDS) assert.equal(K.kindOf({ pos: k }), k, k);
+  for (const [pos, k] of [['nombre', 'nombre'], ['number', 'nombre'], ['Nom masculin', 'nom'], ['n.', 'nom'], ['pronom', 'pronom'], ['pronominal', 'verbe pronominal'], ['verbo pronominal', 'verbe pronominal'], ['phrasal verb', 'verbe à particule'],
+    ['prepositional verb', 'verbe à préposition'], ['verbe + préposition', 'verbe à préposition'], ['verbo con preposición', 'verbe à préposition'], ['auxiliary verb', 'auxiliaire'], ['verbo auxiliar', 'auxiliaire'], ['aux.', 'auxiliaire'],
+    ['modal verb', 'modal'], ['auxiliaire modal', 'modal'], ['adjectif ou nom + préposition', 'mot + préposition'], ['adjective + preposition', 'mot + préposition'], ['adjetivo o sustantivo + preposición', 'mot + préposition'],
+    ['colocación', 'collocation'], ['idiom', 'expression idiomatique'], ['expresión idiomática', 'expression idiomatique'], ['proverbe ou dicton', 'proverbe'], ['refrán o proverbio', 'proverbe'], ['saying', 'proverbe'],
+    ['formule de situation', 'formule'], ['phrase for a situation', 'formule'], ['locution', 'expression'], ['frase', 'expression'], ['article', 'déterminant'], ['verbe', 'verbe'], ['Verbe transitif', 'verbe'], ['', 'autre']]) assert.equal(K.kindOf({ pos }), k, pos);
+  assert.equal(K.kindOf({ pos: 7 }), 'autre'); assert.equal(K.kindOf(null), 'autre'); assert.equal(K.kindOf({ pos: 'Truc' }), 'truc', 'catégorie inconnue : gardée telle quelle, jamais devinée');
+  // Langues : « verbe à particule » et « modal » seulement en anglais ; « verbe pronominal » jamais en anglais.
+  const offered = l => K.kindsFor(l).flatMap(g => g[1]);
+  assert.ok(!offered('fr').includes('modal') && !offered('fr').includes('verbe à particule') && offered('fr').includes('verbe pronominal'));
+  assert.ok(!offered('es').includes('modal') && offered('es').includes('verbe pronominal'));
+  assert.ok(offered('en-GB').includes('modal') && offered('en').includes('verbe à particule') && !offered('en').includes('verbe pronominal'));
+  assert.equal(K.kindsFor('fr').length, 3); assert.ok(K.kindAllowed('nom', 'de') && !K.kindAllowed('modal', 'de') && !K.kindAllowed('modal', ''));
+  for (const l of ['fr', 'en', 'es']) {
+    for (const k of K.KINDS) assert.ok(STR[l]['pos_' + k], `nom de « ${k} » en ${l}`);
+    for (const g of ['word', 'verb', 'multi']) assert.ok(STR[l]['posGroup_' + g]);
+    for (const k of offered(l)) assert.ok(K.kindExample(k, l), `exemple de « ${k} » en ${l}`);
+    for (const k of ['kindHelp', 'sortChoose', 'sortChooseFirst', 'fAlsoAux', 'fAlsoVerb', 'also_auxiliaire', 'also_verbe', 'auKindLang', 'auKindLangDo']) assert.ok(STR[l][k], k + ' en ' + l);
+    assert.ok(!/semi-?modal/i.test(JSON.stringify(STR[l])), 'le terme « semi-modal » n’est pas employé');
+  }
+  assert.equal(K.kindExample('modal', 'fr'), ''); assert.equal(K.kindExample('verbe pronominal', 'en'), '');
+  // Double nature : écrite dans la catégorie, entre parenthèses ; elle ne change pas la catégorie.
+  assert.equal(K.withAlso('verbe', true), 'verbe (aussi auxiliaire)'); assert.equal(K.withAlso('modal', true), 'modal (aussi verbe)'); assert.equal(K.withAlso('nom', true), 'nom'); assert.equal(K.withAlso('verbe', false), 'verbe');
+  for (const [pos, k, also] of [['verbe (aussi auxiliaire)', 'verbe', 'auxiliaire'], ['auxiliaire (aussi verbe)', 'auxiliaire', 'verbe'], ['modal (aussi verbe)', 'modal', 'verbe'], ['verb (also auxiliary)', 'verbe', 'auxiliaire'], ['verbo (también auxiliar)', 'verbe', 'auxiliaire'], ['nom (aussi verbe)', 'nom', ''], ['verbe (aussi verbe)', 'verbe', ''], ['verbe', 'verbe', '']]) { assert.equal(K.kindOf({ pos }), k, pos); assert.equal(K.alsoOf({ pos }), also, pos); }
+  assert.ok(K.takesHolder('verbe à préposition') && K.takesHolder('mot + préposition') && !K.takesHolder('expression idiomatique') && !K.takesHolder('collocation') && !K.takesHolder('expression') && !K.takesHolder('proverbe') && !K.takesHolder('autre'));
+  assert.ok(K.isVerb('verbe pronominal') && K.isVerb('verbe à particule') && !K.isVerb('auxiliaire') && !K.isVerb('collocation'));
+  // Mots d'attente : deux écritures acceptées, et elles seules ; jamais le premier mot ; rien hors des catégories prévues.
+  assert.deepEqual(variants('To put up with someone', true), ['to put up with', 'to put up with someone', 'to put up with somebody', 'to put up with sb', 'to put up with smb']);
+  assert.deepEqual(variants('To put up with someone'), ['to put up with someone'], 'sans la catégorie, rien n’est retiré');
+  assert.deepEqual(variants('To turn something on', true).slice(0, 2), ['to turn on', 'to turn something on']);
+  assert.deepEqual(variants('Penser à quelqu’un', true).slice(0, 2), ['penser à', "penser à quelqu'un"]);
+  assert.deepEqual(variants('Renoncer à qqch.', true).slice(0, 2), ['renoncer à', 'renoncer à qqch']);
+  assert.deepEqual(variants('Donner qqch. à qqn', true)[0], 'donner à');
+  assert.deepEqual(variants('Soñar con algo', true).slice(0, 2), ['soñar con', 'soñar con algo']);
+  assert.deepEqual(variants('Tirer les vers du nez (à quelqu’un)', true), ['tirer les vers du nez'], 'préposition et mot d’attente entre parenthèses : ni l’un ni l’autre');
+  for (const w of ['Something else', 'Algo', 'Quelqu’un', 'Someone']) assert.equal(variants(w, true).length, 1, w + ' : le premier mot n’est jamais retiré');
+  assert.equal(unheld('to turn something on'), 'to turn on'); assert.equal(unheld('something'), 'something'); assert.equal(unheld('handsome thing'), 'handsome thing');
+  const acc = variants('To put up with someone', true), opt = { lang: 'en', kind: 'verbe à particule' };
+  for (const typed of ['to put up with', 'to put up with someone', 'To put up with somebody', 'to put up with sb']) assert.ok(check(typed, acc, 5, opt).ok && !check(typed, acc, 5, opt).note, typed);
+  assert.equal(check('put up with', acc, 5, opt).note, 'article', '« to » oublié : une remarque, comme avant');
+  for (const typed of ['to put someone up with', 'to put up', 'to put up with him', 'to someone put up with']) assert.ok(!check(typed, acc, 5, opt).ok, typed + ' : refusé');
+  // Dans un paquet : la phrase à trous prend le verbe sans le mot d'attente ; la clé de la fiche l'ignore aussi.
+  const mk = (word, pos, ex, extra = {}) => ({ word, pos, definition: 'Definition of ' + word + '.', examples: ex, ...extra });
+  const d = prepare({ name: 'pv', lang: 'en', level: 'B1', cards: [
+    mk('To put up with someone', 'verbe à particule', ['I can’t put up with him any more.', 'She puts up with the noise.']),
+    mk('To turn something on', 'verbe à particule', ['Can you turn the light on?', 'Turn on the radio, please.'], { family: 'turn' }),
+    mk('To turn something off', 'verbe à particule', ['Please turn off your phone.', 'He turned the TV off.'], { family: 'turn' }),
+    mk('To give up', 'verbe à particule', ['Don’t give up now.', 'He gave up after an hour.']),
+    mk('To hand something in', 'verbe à particule', ['Please hand in your report.', 'She handed in her essay.']),
+    mk('To pick someone up', 'verbe à particule', ['I will pick up my sister.', 'Can you pick up the kids?']),
+    mk('To put up with someone', '', ['I can’t put up with him any more.']),
+    mk('Something else', 'expression', ['Do you want something else?', 'I need something else.']),
+  ] });
+  assert.equal(d.cards[0].clozes[0].answer, 'put up with'); assert.equal(d.cards[0].key, 'to put up with');
+  assert.notEqual(d.cards[6].clozes[0]?.answer, 'put up with', 'fiche non classée : inchangée, le mot d’attente fait encore partie du mot');
+  // Dans une expression, « quelque chose » fait partie de ce qu'il faut retenir ; seul un mot d'attente entre parenthèses est facultatif.
+  const idi = prepare({ name: 'i', lang: 'fr', level: 'B1', cards: [mk('Ça me dit quelque chose', 'expression idiomatique', ['Ce nom [me dit quelque chose].']), mk('Donner un coup de main (à quelqu’un)', 'expression idiomatique', ['Tu me [donnes un coup de main] ?']), mk('Por algo será', 'expression', ['x'])] });
+  const want = c => buildActivity(idi, c, 3, Math.random, { force: 'type' }).accepted;
+  assert.deepEqual(want(idi.cards[0]), ['ça me dit quelque chose']); assert.deepEqual(want(idi.cards[1]), ['donner un coup de main']); assert.deepEqual(want(idi.cards[2]), ['por algo será']);
+  assert.equal(d.cards[7].key, 'something else'); assert.equal(d.cards[7].clozes[0].answer, 'something else');
+  assert.ok(!audit(d).some(f => f.key === 'auKindLang'));
+  // Verbe à particule : jamais une phrase à trous écrite qui ne prend que le verbe (« turn … on »).
+  const on = d.cards[1];
+  assert.equal(on.clozes[0].answer, 'turn', 'le premier exemple sépare le verbe : le trou ne prend que « turn »');
+  for (let box = 1; box <= 5; box++) for (let turn = 0; turn < 4; turn++) {
+    const a = buildActivity(d, on, box, Math.random, { vary: true, turn, force: 'cloze-type' });
+    if (a.type === 'cloze-type') assert.equal(a.answer.toLowerCase(), 'turn on', 'phrase à trous écrite : seulement avec le verbe entier');
+  }
+  const typed = buildActivity(d, on, 3, Math.random, { force: 'type' });
+  assert.equal(typed.type, 'type'); assert.ok(typed.accepted.includes('to turn on') && typed.accepted.includes('to turn something on')); assert.equal(typed.answer, 'To turn something on', 'la fiche est montrée avec son mot d’attente');
+  // Même famille (« turn on », « turn off ») : jamais opposés dans un choix.
+  for (let i = 0; i < 60; i++) for (const force of ['qcm', 'qcm-rev', 'cloze-choice']) {
+    const a = buildActivity(d, on, 2, Math.random, { force });
+    if (a.options) assert.ok(!Object.values(a.from || {}).includes(d.cards[2].id), force + ' : « turn off » proposé contre « turn on »');
+  }
+  // Suggestions de classement (jamais appliquées sans l'enseignant).
+  for (const [w, l, k] of [['To turn something on', 'en', 'verbe à particule'], ['To put up with someone', 'en', 'verbe à particule'], ['To look after someone', 'en', 'verbe à préposition'], ['To give somebody something', 'en', 'verbe'], ['To hand in', 'en', 'verbe'],
+    ['penser à quelqu’un', 'fr', 'verbe à préposition'], ['se souvenir de quelque chose', 'fr', 'verbe pronominal'], ['s’enfuir', 'fr', 'verbe pronominal'], ['poser une question à quelqu’un', 'fr', 'verbe'], ['soñar con algo', 'es', 'verbe à préposition'], ['arrepentirse de algo', 'es', 'verbe pronominal'], ['To see oneself', 'en', 'verbe']]) assert.equal(suggestKind({ word: w }, l), k, w);
+  // Contrôle du paquet : une catégorie hors de la langue est signalée.
+  const fr = prepare({ name: 'fr', lang: 'fr', level: 'A2', cards: [mk('devoir', 'modal', ['Je [dois] partir.']), mk('être', 'verbe (aussi auxiliaire)', ['Je [suis] là.']), mk('se lever', 'verbe pronominal', ['Je [me lève] tôt.']), mk('to give up', 'phrasal verb', ['x'])] });
+  assert.deepEqual(audit(fr).find(f => f.key === 'auKindLang').cards.map(c => c.word), ['devoir', 'to give up']);
+  // Tableur modèle anglais : son verbe à particule est reconnu, et son trou prend le verbe entier.
+  const model = deckFromCSV(MODELS.en.csv, 'm', 'en'), hand = model.cards.find(c => /hand/i.test(c.word));
+  assert.equal(kindOf(hand), 'verbe à particule'); assert.equal(hand.clozes[0].answer.toLowerCase(), 'hand in');
+  // Prompts : les catégories de la langue, le mot d'attente en toutes lettres, « modal » réservé à l'anglais.
+  const text = lang => Object.values(buildPrompts({ lang, level: 'B1', topic: 'x', words: 'a\nb\nc' })).filter(x => typeof x === 'string').join('\n');
+  assert.ok(/modal, verbe à particule/.test(text('en')) && /même verbe/.test(text('en')) && /« someone »/.test(text('en')));
+  for (const l of ['fr', 'es']) { assert.ok(/N'écris JAMAIS « modal »/.test(text(l)) && !/verbe à particule/.test(text(l)) && /verbe pronominal/.test(text(l)), l); }
+  for (const l of ['fr', 'en', 'es']) { assert.ok(!/retire-la/.test(text(l)) && /Ne retire et n'ajoute aucun mot/.test(text(l)) && !/semi-?modal/i.test(text(l)) && /N'abrège jamais/.test(text(l)) && /sans parenthèses, il fait partie de l'expression/.test(text(l)), l); }
+  for (const l of ['fr', 'en', 'es']) assert.ok(STR[l].kindHelpNote);
 });
 
 await Promise.all(pending);

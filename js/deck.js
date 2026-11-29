@@ -1,5 +1,6 @@
 // Éléfiches — lecture des paquets de fiches (CSV) et modèle de données.
-import { norm, noAcc, heads, clozes, unmark } from './match.js';
+import { norm, noAcc, heads, clozes, unmark, unheld } from './match.js';
+import { kindOf, takesHolder, kindAllowed } from './kinds.js';
 import { LIMITS } from './levels.js';
 
 export function hash(s) {
@@ -367,8 +368,9 @@ export function prepare(deck) {
     if (c.sheet !== undefined && !(typeof c.sheet === 'string' && SHEET.test(c.sheet))) delete c.sheet;      // paquet déjà enregistré : même borne
     // « Au (siècle) » : la glose entre parenthèses aide l'enseignant, mais donnerait la réponse dans une question.
     c.bare = c.word.replace(/\s\([^)]*\)/g, '').trim() || c.word;
-    c.key = noAcc(norm(c.bare));
-    c.clozes = clozes(c);
+    const holds = takesHolder(kindOf(c));      // « to put up with someone » : le mot d'attente n'est ni cherché ni exigé
+    c.key = noAcc(holds ? unheld(norm(c.bare)) : norm(c.bare));
+    c.clozes = clozes(c, holds);
     const nb = new Set();
     deck.cards.forEach((d, j) => {
       if (i === j) return;
@@ -429,6 +431,8 @@ export function audit(deck) {
   add('auLongDef', deck.cards.filter(c => c.definition && lim.def && wc(c.definition) > lim.def));
   add('auNoExample', deck.cards.filter(c => !c.examples.length));
   add('auNoCloze', deck.cards.filter(c => c.examples.length && !c.clozes.length));
+  // « Verbe à particule » ou « modal » dans un paquet de français, « verbe pronominal » dans un paquet d'anglais : à reclasser.
+  add('auKindLang', deck.cards.filter(c => !kindAllowed(kindOf(c), deck.lang)));
   add('auDefHasWord', deck.cards.filter(c => c.definition && c.key.length >= 4 && noAcc(norm(c.definition)).split(/[^\p{L}\p{N}]+/u).includes(c.key.split(' ').pop())));
   // « A rabbit eats carrots in the garden. » : sujet en a/an suivi d'un présent simple. Naturel pour une définition
   // (« A nurse helps sick people. »), pas pour une scène : ces phrases sont à relire par l'enseignant.
@@ -558,7 +562,7 @@ Un appart;Mot familier pour un appartement.;Elle a trouvé un appart près de la
 ` },
   en: { name: 'Modèle anglais', lang: 'en', level: 'B1', file: 'modele-anglais.csv', csv: `Word;Definition;Traduction FR;Example 1;Example 2;Example 3;Example 4;Example 5;Category;Famille;Image;Audio;IPA;Nature;Genre
 A deadline;The latest time or date by which something must be finished.;Une date limite;The deadline for the essay is Friday.;We missed the deadline by two days.;;;;University · Neutral;;;;/ˈded.laɪn/;nom;
-To hand in;To give a piece of work to a teacher.;Rendre (un devoir);Please hand in your report by Monday.;She handed in her essay late.;;;;University · Neutral;;;;/hænd ɪn/;verbe;
+To hand something in;To give a piece of work to a teacher.;Rendre (un devoir);Please hand in your report by Monday.;She handed in her essay late.;;;;University · Neutral;;;;/hænd ɪn/;verbe à particule;
 A lecture;A formal talk given to a group of students.;Un cours magistral;The lecture starts at nine.;I took notes during the lecture.;;;;University · Neutral;;;;/ˈlek.tʃər/;nom;
 A tutorial;A class in which a small group of students discusses a subject with a teacher.;Un TD (travaux dirigés);We have a tutorial every Thursday.;The tutorial was cancelled today.;;;;University · Neutral;;;;/tjuːˈtɔː.ri.əl/;nom;
 ` },

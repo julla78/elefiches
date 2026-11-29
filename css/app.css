@@ -442,7 +442,15 @@ summary .tag.ok { background: var(--good-soft); color: var(--good); } summary .t
 .pick input { width: 22px; height: 22px; margin: 2px 0 0; flex: none; accent-color: var(--brand); }
 .pick .tag { font-size: .9rem; color: var(--muted); font-weight: 400; }
 .sortbar { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 16px -6px 0; padding: 10px 6px; background: var(--card, #fff); border-top: 1px solid var(--brand-line); }
-.sortbar label { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0; }
+.sortbar label { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0; min-width: 0; }
+select { max-width: 100%; min-width: 0; }
+.pick[hidden] { display: none; }
+/* Les catégories, avec un exemple : nom, définition courte, exemple dans la langue du paquet */
+.kindhelp h3 { font-size: 1rem; margin: 14px 0 0; }
+.kinds { margin: 0; }
+.kinds dt { font-weight: 700; margin-top: 10px; }
+.kinds dd { margin: 0; }
+.kinds dd.ex { color: var(--muted); }
 
 /* Onglets d'un paquet dans l'espace enseignant : fiches, classement, images */
 .decktabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 14px; }
@@ -540,9 +548,9 @@ fieldset.rhythm .sethint { padding: 0; margin: 0; }
 .stepper { display: flex; align-items: center; gap: 14px; } .stepper button { min-width: 48px; min-height: 48px; padding: 0; font-size: 1.5rem; line-height: 1; }
 .stepper button[disabled] { opacity: .4; } .ownn { font-size: 1.25rem; min-width: 8ch; text-align: center; } .ownsays { margin: 0; font-weight: 700; }
 .placelist { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
-.pick { min-height: 44px; padding: 6px 14px; border-radius: 999px; border: 2px solid var(--line); background: var(--card); color: var(--ink); font: inherit; cursor: pointer; }
-.pick[aria-pressed=true] { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-text); font-weight: 700; }
-.pick[aria-pressed=true]::before { content: '✓ '; }
+button.pick { min-height: 44px; padding: 6px 14px; border-radius: 999px; border: 2px solid var(--line); background: var(--card); color: var(--ink); font: inherit; cursor: pointer; }
+button.pick[aria-pressed=true] { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-text); font-weight: 700; }
+button.pick[aria-pressed=true]::before { content: '✓ '; }
 .placego { display: grid; gap: 8px; position: sticky; bottom: 0; padding: 10px 0 8px; background: var(--bg); }
 
 /* ---------- Design décidé le 27 novembre, lot 1 : accueil et carte du paquet ---------- */
