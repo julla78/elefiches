@@ -401,7 +401,18 @@ export function buildActivity(deck, card, box, rnd = Math.random, { force = null
   const choice = (answer, ds, extra = {}) => {
     if (!answer || ds.length < (mixed || contrast ? 1 : Math.min(2, lures))) return null;
     const keep = contrast && contrast.text !== answer ? [contrast] : ds;
-    return { answer, options: shuffle([answer, ...keep.map(d => d.text)], rnd), from: Object.fromEntries(keep.filter(d => d.id).map(d => [d.text, d.id])), ...extra };
+    const options = shuffle([answer, ...keep.map(d => d.text)], rnd);
+    // Choix parmi des images : chaque proposition doit avoir la sienne. La mauvaise réponse du rattrapage (contrast) n'a pas
+    // toujours été tirée parmi les mots pièges : son image est alors celle de sa fiche. S'il en manque une seule, tout le
+    // choix repasse en texte : jamais une case vide à côté d'un dessin.
+    let pics = extra.pics || null;
+    if (pics) {
+      const own = o => { const c = contrast && o === contrast.text && Object.hasOwn(deck.byId, contrast.id) ? deck.byId[contrast.id] : null; return c && /^data:image\//i.test(c.image || '') && mean(c) === o ? c.image : ''; };
+      pics = Object.fromEntries(options.map(o => [o, (Object.hasOwn(pics, o) && pics[o]) || own(o)]));
+      if (options.some(o => !pics[o])) pics = null;
+    }
+    const { pics: _, ...rest } = extra;
+    return { answer, options, from: Object.fromEntries(keep.filter(d => d.id).map(d => [d.text, d.id])), ...rest, ...(pics ? { pics } : {}) };
   };
   const written = (c, extra = {}) => (typable(c) ? { cloze: c, answer: c.answer, accepted: [c.answer], lemmas: variants(card.word, holds), hint: hint(c.answer), kind, gender: forms.length ? '' : genderOf(card), ...extra } : null);
   // Aux niveaux A1 et A2, le sens se choisit parmi des images quand le paquet en a assez : une définition en langue

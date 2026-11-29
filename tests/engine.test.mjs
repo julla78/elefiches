@@ -1911,5 +1911,34 @@ t('fiches supprimées : gardées pour être remises, absentes du fichier des ét
   for (const l of ['fr', 'en', 'es']) for (const k of ['cardDeleted', 'cardRestored', 'trashTitle', 'trashHint', 'trashBack', 'trashDup']) assert.ok(STR[l][k], k + ' en ' + l);
 });
 
+// Correctif du 29 novembre 2026 : dans la question de rattrapage (la bonne réponse opposée à l'erreur qui vient d'être faite),
+// la mauvaise réponse n'a pas toujours été tirée parmi les mots pièges ; elle doit pourtant avoir son image, sinon tout le
+// choix repasse en texte. Jamais une case vide à côté d'un dessin.
+t('rattrapage en images : chaque proposition a son image, ou aucune', () => {
+  const d = demoDeck(), card = d.cards.find(c => c.word === 'Commander'), others = d.cards.filter(c => kindOf(c) === kindOf(card) && c.id !== card.id);
+  assert.ok(others.length >= 3);
+  let seen = 0;
+  for (const o of others) for (let i = 0; i < 25; i++) {
+    const a = buildActivity(d, card, 1, Math.random, { force: 'qcm', contrast: { text: meaning(o, d.help), id: o.id } });
+    assert.deepEqual([...a.options].sort(), [meaning(card, d.help), meaning(o, d.help)].sort(), 'le rattrapage oppose la bonne réponse à l’erreur');
+    if (a.pics) { seen++; for (const x of a.options) assert.ok(/^data:image\//.test(a.pics[x] || ''), 'image de « ' + x + ' »'); assert.equal(a.pics[meaning(o, d.help)], o.image); }
+  }
+  assert.ok(seen > 50, 'au niveau A1, le rattrapage garde ses images');
+  // L'erreur d'avant n'a pas d'image, ou vient d'une fiche inconnue : le choix repasse en texte.
+  const bare = others[0], img = bare.image; delete bare.image;
+  for (let i = 0; i < 25; i++) assert.ok(!buildActivity(d, card, 1, Math.random, { force: 'qcm', contrast: { text: meaning(bare, d.help), id: bare.id } }).pics);
+  bare.image = img;
+  for (const id of ['__proto__', 'constructor', 'inconnue']) for (let i = 0; i < 10; i++) { const a = buildActivity(d, card, 1, Math.random, { force: 'qcm', contrast: { text: 'Autre sens.', id } }); assert.ok(!a.pics || a.options.every(x => a.pics[x])); }
+  // Sans rattrapage, rien ne change : les images sont celles des mots pièges.
+  for (let i = 0; i < 25; i++) { const a = buildActivity(d, card, 1, Math.random, { force: 'qcm' }); if (a.pics) assert.ok(a.options.every(x => /^data:image\//.test(a.pics[x]))); }
+});
+// La forme demandée d'un mot à deux formes est dite dans la consigne elle-même (« Écris le mot au féminin avec son article. »).
+t('forme demandée : dite dans la consigne, trois langues', async () => {
+  const { STR } = await import('../js/i18n.js');
+  for (const l of ['fr', 'en', 'es']) for (const k of ['qTypeAsk', 'qTypeArtAsk']) assert.ok(/\{0\}/.test(STR[l][k]), k + ' en ' + l);
+  assert.equal(STR.fr.qTypeArtAsk.replace('{0}', STR.fr.ask_f).replace(/ /g, ' '), 'Écris le mot au féminin avec son article.');
+  assert.equal(STR.fr.qTypeAsk.replace('{0}', STR.fr.ask_m).replace(/ /g, ' '), 'Écris le mot au masculin.');
+});
+
 await Promise.all(pending);
 console.log(`${n} groupes de tests réussis`);

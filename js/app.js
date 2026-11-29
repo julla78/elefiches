@@ -1546,7 +1546,7 @@ function activityView(step, lang) {
   const options = () => `<div class="options">${a.options.map((o, i) => {
     const cls = fb ? (o === a.answer ? 'right' : o === fb.chosen ? 'wrong' : '') : '';
     const mark = cls === 'right' ? ' <span class="mark">✓</span>' : cls === 'wrong' ? ' <span class="mark">✗</span>' : '';
-    if (a.pics) return `<button class="option pic ${cls}" data-action="choose" data-i="${i}" ${fb ? 'disabled' : ''} aria-label="${esc(o)}"><kbd>${i + 1}</kbd><img src="${esc(a.pics[o])}" alt=""><span class="cap${fb ? ' on' : ''}" lang="${lang}">${esc(o)}</span>${mark}</button>`;
+    if (a.pics && a.options.every(x => Object.hasOwn(a.pics, x) && a.pics[x])) return `<button class="option pic ${cls}" data-action="choose" data-i="${i}" ${fb ? 'disabled' : ''} aria-label="${esc(o)}"><kbd>${i + 1}</kbd><img src="${esc(a.pics[o])}" alt=""><span class="cap${fb ? ' on' : ''}" lang="${lang}">${esc(o)}</span>${mark}</button>`;
     return `<button class="option ${cls}" data-action="choose" data-i="${i}" ${fb ? 'disabled' : ''} lang="${lang}"><kbd>${i + 1}</kbd> ${esc(o)}${mark}</button>`;
   }).join('')}</div>${fb ? '' : skip}`;
   // Écoute : un gros bouton pour réentendre le mot, et une sortie pour qui ne peut pas écouter maintenant.
@@ -1617,7 +1617,7 @@ function activityView(step, lang) {
     if (a.type === 'cloze-type') body = `<p class="question">${t('qClozeType')}</p>${sentence(a.cloze, lang, !!fb)}${hint}${typed}`;
     else if (a.type === 'listen-type') body = `<p class="question">${t('qListenType')}</p>${ear}${typed}${quiet}`;
     else if (a.type === 'situation-type') body = `<p class="question">${t('qSitType')}</p>${pic(card)}<p class="situation">${esc(a.situation)}</p>${sentence(a.cloze, lang, !!fb)}${typed}`;
-    else if (a.type === 'type') body = `<p class="question">${t(a.art ? 'qTypeArt' : 'qType')}${a.ask === 'm' || a.ask === 'f' ? ` <span class="formtag">${t('ask_' + a.ask)}</span>` : ''}</p>${illus(card)}${sense(card, lang, 'def big')}${typed}`;
+    else if (a.type === 'type') body = `<p class="question">${a.ask === 'm' || a.ask === 'f' ? t(a.art ? 'qTypeArtAsk' : 'qTypeAsk', `<b class="formword">${t('ask_' + a.ask)}</b>`) : t(a.art ? 'qTypeArt' : 'qType')}</p>${illus(card)}${sense(card, lang, 'def big')}${typed}`;
     else body = `<p class="question">${t('qNumber')}</p><h2 class="word" lang="${lang}">${esc(card.bare)} ${listenBtn(card)}</h2>${typed}`;
   }
   return `<div class="card study" style="--th:${hue(card.theme)}">${body}</div>${fb ? feedbackView(step, lang) : ''}`;
@@ -1815,14 +1815,19 @@ function againText(L) {
 // Réponse courte écrite. Un écart d'une lettre, d'un accent ou d'un signe donne droit à un second essai, à tous les niveaux ;
 // la réussite au second essai compte comme aidée (assisted).
 function submitTyped(value) {
-  const a = S.step.activity, L = S.local || {}, r = judge(value, a, S.session.deck, !!L.again);
+  // L'autre forme du mot écrite d'abord (« un serveur » quand on demande le féminin), sans autre écart : ce n'est pas une
+  // faute, le mot est su. L'essai suivant est jugé comme un premier essai, et sa réussite n'est pas comptée comme aidée.
+  // La même autre forme une seconde fois : la forme demandée n'est pas sue.
+  const a = S.step.activity, L = S.local || {}, formOnly = !!L.again && !!L.form && !L.accent && !L.slip && !L.cap && !L.article;
+  let r = judge(value, a, S.session.deck, !!L.again && !formOnly);
   if (r.empty) return;
+  if (formOnly && r.retry && r.form) r = { ok: false, near: true };
   // Mesure locale : secondes entre l'affichage d'une question écrite et sa première validation (vraie séance, hors nombres).
   if (!L.again && S.stepAt && !S.session.challenge && !S.session.placement && a.type !== 'number') addWrite(S.measure, Date.now() - S.stepAt);
   if (r.retry) { S.local = { again: true, accent: r.accent, slip: r.slip, cap: r.cap, article: r.article, form: r.form, value }; sfx('steps'); return render(); }
   const extra = { typed: value, shown: a.cloze ? a.answer : S.step.card.word };
-  if (r.ok && !L.again) return ask({ ok: true, note: r.note }, extra);
-  cheer(commit({ ok: !!r.ok, note: r.note, near: r.near }, { ...extra, assisted: !!L.again })); render();
+  if (r.ok && (!L.again || formOnly)) return ask({ ok: true, note: r.note }, extra);
+  cheer(commit({ ok: !!r.ok, note: r.note, near: r.near }, { ...extra, assisted: !!L.again && !formOnly })); render();
 }
 
 // Phrase à reconstruire : deux essais. Au second, ce qui était bien placé reste en place.
@@ -2225,8 +2230,9 @@ function applySetting(k, v) {
 // Une image qui ne peut pas s'afficher ne laisse jamais un exercice sans contenu : dans un choix parmi des images,
 // tous les choix repassent en texte ; ailleurs, l'image disparaît simplement.
 app.addEventListener('error', e => {
-  const img = e.target; if (img?.tagName !== 'IMG' || !img.getAttribute('src') || img.dataset.preview) return;      // l'aperçu de l'éditeur reste en place, même vide
+  const img = e.target; if (img?.tagName !== 'IMG' || img.dataset.preview) return;      // l'aperçu de l'éditeur reste en place, même vide
   const options = img.closest('.options');
+  if (!img.getAttribute('src') && !options) return;      // dans un choix, une image sans adresse est une image manquante comme une autre
   if (options) options.classList.add('nopics'); else img.remove();
 }, true);
 app.addEventListener('change', e => {
