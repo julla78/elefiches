@@ -2,7 +2,7 @@
 // Les questions se répondent par un choix ou par une réponse courte écrite (un mot ou une expression).
 import { review, isNew, isDue, boxOf, HERD_BOX, known } from './scheduler.js';
 import { check, variants, articleOf, visible, unheld } from './match.js';
-import { kindOf, isVerb, takesHolder } from './kinds.js';
+import { kindOf, isVerb, takesHolder, choosable } from './kinds.js';
 export { kindOf };
 import { spec, LIMITS } from './levels.js';
 
@@ -70,7 +70,7 @@ const PREP = {
   en: 'in on at for since during until till by from to with without before after between among under over above below into onto through across towards toward against near of off',
   es: 'a al de del en con sin por para desde durante hasta sobre entre hacia ante tras bajo contra según',
 };
-// Particules adverbiales les plus courantes des verbes à particule anglais : elles servent seulement à proposer un classement.
+// Particules adverbiales les plus courantes des « phrasal verbs » anglais : elles servent seulement à proposer un classement.
 const PARTICLES = 'up down on off in out away back over around round through along apart aside forward together about by'.split(' ');
 const PREP_END = { fr: ['de', 'd', 'à', 'au', 'aux', 'du', 'des'], en: ['of', 'to', 'from', 'with'], es: ['de', 'a', 'del', 'al'] };
 const PREP_PHRASE = { fr: ['il y a'], en: [], es: ['hace'] };
@@ -111,16 +111,16 @@ export function suggestKind(c, lang = 'fr') {
   if (l2 !== 'en' && (/^(?:se\s|s')/i.test(word) || (l2 === 'es' && /^\S+(?:ar|er|ir)se(?:\s|$)/i.test(word)))) return put('verbe pronominal');
   if (l2 === 'en' && /^to\s/.test(low) && held) {
     const words = after.slice(1), between = /^to\s+\S+\s+(?:some\w+|sb|sth|smb|smth)\s/.test(low);
-    if (words.length === 1 && between && PARTICLES.includes(words[0])) return put('verbe à particule');
-    if (words.length === 2 && !between && PARTICLES.includes(words[0]) && setOf(PREP, 'en').has(words[1])) return put('verbe à particule');
-    if (words.length === 1 && !between && setOf(PREP, 'en').has(words[0])) return put('verbe à préposition');
+    if (words.length === 1 && between && PARTICLES.includes(words[0])) return put('verbe prépositionnel');
+    if (words.length === 2 && !between && PARTICLES.includes(words[0]) && setOf(PREP, 'en').has(words[1])) return put('verbe prépositionnel');
+    if (words.length === 1 && !between && setOf(PREP, 'en').has(words[0])) return put('verbe prépositionnel');
   }
   if (/^(?:to|se)\s/i.test(word) || /^s'/i.test(word)) return put('verbe');
   // « Le (jour ou date) », rangé par l'enseignant parmi les prépositions de temps : il se choisit contre « en », « à », « au ».
   const closed = closedClass(word, lang); if (closed) return put(closed === 'déterminant' && /pr[ée]posi/i.test(c.theme || '') ? 'préposition' : closed);
   if ((ART_OF[lang] || ARTS).test(word)) return put('nom');      // « de la paperasse » : article partitif
   const end = VERB_END[lang] || VERB_END.fr;
-  if (parts.length > 1) return put(end.test(parts[0]) && end.source !== '^$' ? (held && after.length === 1 && setOf(PREP, l2).has(after[0]) ? 'verbe à préposition' : 'verbe') : 'expression');
+  if (parts.length > 1) return put(end.test(parts[0]) && end.source !== '^$' ? (held && after.length === 1 && setOf(PREP, l2).has(after[0]) ? 'verbe prépositionnel' : 'verbe') : 'expression');
   // Un seul mot, sans article : sa place dans les phrases d'exemple tranche.
   const votes = { nom: 0, verbe: 0, adjectif: 0 };
   for (const cl of (c.clozes || []).slice(0, 4)) { const before = apos(cl.text.slice(0, cl.spans[0].start)); for (const k in votes) if (BEFORE[k].test(before)) { votes[k]++; break; } }
@@ -159,12 +159,29 @@ export const startOf = (text, lang) => {
 // Ressemblance entre deux fiches pour un même exercice : nature d'abord, puis début, genre, thème.
 const alike = (deck, a, b, ta, tb) => (startOf(ta, deck.lang) === startOf(tb, deck.lang) ? 8 : 0)
   + (!genderOf(a) || !genderOf(b) || genderOf(a) === genderOf(b) ? 4 : 0) + (a.theme && a.theme === b.theme ? 2 : 0);
+// « Collocations / idioms / expressions » réunit des groupes verbaux (« to make a mistake », « poser une question »), des
+// groupes nominaux (« a piece of cake », « un coup de main ») et d'autres (« once in a blue moon »). Les opposer laisserait
+// la grammaire de la phrase, ou la forme des définitions, donner la réponse. Un choix n'oppose donc que des groupes de
+// même forme. La forme se lit sur ce qui est écrit, sans rien deviner au-delà : « to » en anglais ; un pronom réfléchi,
+// ou un premier mot à terminaison d'infinitif qu'un exemple au moins conjugue, en français et en espagnol (« hier soir »
+// ne se conjugue pas) ; un article. Les groupes dont la forme ne se lit pas restent entre eux.
+const wordIn = (w, text) => new RegExp('(?<![\\p{L}])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}])', 'iu').test(apos(String(text || '')));
+export function unitShape(c, lang) {
+  if (kindOf(c, lang) !== 'expression') return '';
+  const l2 = String(lang || '').slice(0, 2).toLowerCase(), word = apos(String(c.word || '')).replace(/\s*\([^)]*\)/g, '').trim(), first = word.split(/\s+/)[0] || '';
+  if (l2 === 'en') return /^to\s+\S/i.test(word) ? 'v' : ART_OF.en.test(word) ? 'n' : '';
+  if (!['fr', 'es'].includes(l2)) return '';
+  if (ART_OF[l2].test(word)) return 'n';
+  if (/^(?:se\s+\S|s'\S)/i.test(word)) return 'v';
+  const ex = (Array.isArray(c.examples) ? c.examples : []).filter(x => typeof x === 'string' && x.trim());
+  return first.length > 2 && VERB_END[l2].test(first) && ex.some(x => !wordIn(first, x)) ? 'v' : '';
+}
 // Réunit jusqu'à n fiches de la MÊME catégorie grammaticale, de préférence de même début et de même thème, autour d'une
 // fiche tirée au sort. S'il n'existe pas « min » fiches d'une même catégorie, renvoie une liste vide : mieux vaut pas
 // d'exercice de groupe qu'un groupe où la grammaire donne la réponse.
 export function cluster(deck, cards, n, rnd, min = 3) {
   const pool = shuffle(cards, rnd), by = new Map();
-  for (const c of pool) { const k = kindOf(c, deck.lang); if (k !== 'autre') by.set(k, [...(by.get(k) || []), c]); }      // fiche sans catégorie : jamais dans un groupe
+  for (const c of pool) { const k = kindOf(c, deck.lang); if (choosable(k)) { const g = k + '|' + unitShape(c, deck.lang); by.set(g, [...(by.get(g) || []), c]); } }      // fiche sans catégorie, ou « adjectif ou nom + préposition » : jamais dans un groupe
   const groups = [...by.values()].filter(g => g.length >= min); if (!groups.length) return [];
   const group = groups.find(g => g.includes(pool[0])) || groups.sort((x, y) => y.length - x.length)[0], seed = group[0];
   return [seed, ...group.slice(1).map((c, k) => ({ c, k, v: alike(deck, seed, c, seed.bare, c.bare) })).sort((x, y) => y.v - x.v || x.k - y.k).slice(0, n - 1).map(x => x.c)];
@@ -201,7 +218,9 @@ function distractors(deck, card, n, rnd, textOf, prefer = [], { form = false, st
   const mine = textOf(card), used = new Set([mine]), out = [], kind = kindOf(card, deck.lang);
   // Règle : même catégorie grammaticale, toujours. « mixed » n'est qu'un dernier recours, quand aucune forme d'exercice
   // n'a pu être construite autrement (fiche seule de sa catégorie) : la fiche doit tout de même pouvoir être révisée.
-  const same = d => mixed || (kind !== 'autre' && kindOf(d, deck.lang) === kind);
+  // « Adjectif ou nom + préposition » réunit deux natures : aucune question à choix, l'étudiant écrit (voir choosable).
+  // Dans « expression », en plus : même forme de groupe (voir unitShape).
+  const shape = unitShape(card, deck.lang), same = d => mixed || (choosable(kind) && kindOf(d, deck.lang) === kind && unitShape(d, deck.lang) === shape);
   // Dans une phrase à trou, ce que la phrase impose n'est pas une préférence mais un filtre : le début du mot après
   // « l' » ou « an » (strict), le genre après « un » ou « sa » (gender), le nombre d'un nom (number). Un mot piège qui
   // ne tiendrait pas dans la phrase s'élimine sans connaître son sens ; mieux vaut alors une autre forme d'exercice.
@@ -209,7 +228,11 @@ function distractors(deck, card, n, rnd, textOf, prefer = [], { form = false, st
   // Propositions équilibrées : dans un choix entre des mots, un mot seul n'est jamais proposé avec des groupes de mots
   // (un « le » seul face à trois groupes se repère sans rien savoir). Dans une phrase à trou, la règle est plus stricte
   // encore : même nombre de mots que la réponse (voir formFor).
-  const fits = (d, t) => (!form || single(t) === single(mine)) && (!strict || startOf(t, deck.lang) === startOf(mine, deck.lang)) && (!gender || (!!genderOf(card) && genderOf(d) === genderOf(card))) && (!number || (numberOf(d) === numberOf(card) && !(genderOf(card) && genderOf(d) && genderOf(d) !== genderOf(card))));      // un nom : jamais un genre contraire, l'accord peut être n'importe où dans la phrase
+  // Entre deux groupes de mots, la longueur ne doit pas trahir la réponse : un mot d'écart au plus (« to give up » et
+  // « to look after someone », jamais « heavy rain » face à « to be on cloud nine »). Le mot d'attente ne compte pas.
+  const holds = takesHolder(kind), size = x => { const w = apos(String(x)).replace(/\s*\([^)]*\)/g, '').trim().toLowerCase(); return (holds ? unheld(w) : w).replace(ARTICLE, '').trim().split(/\s+/).length; };
+  const near = t => Math.abs(size(t) - size(mine)) <= 1;
+  const fits = (d, t) => (!form || (single(t) === single(mine) && near(t))) && (!strict || startOf(t, deck.lang) === startOf(mine, deck.lang)) && (!gender || (!!genderOf(card) && genderOf(d) === genderOf(card))) && (!number || (numberOf(d) === numberOf(card) && !(genderOf(card) && genderOf(d) && genderOf(d) !== genderOf(card))));      // un nom : jamais un genre contraire, l'accord peut être n'importe où dans la phrase
   const ok = d => d.id !== card.id && d.key !== card.key && same(d) && !(sense && sameSense(sense(d), sense(card)));
   const score = (d, t) => (form && startOf(t, deck.lang) === startOf(mine, deck.lang) ? (strict ? 100 : 8) : 0)
     + (form && genderOf(card) && genderOf(d) && genderOf(d) !== genderOf(card) ? 0 : strict ? 60 : 4) + (form && numberOf(d) === numberOf(card) ? 3 : 0) + (card.theme && d.theme === card.theme ? 2 : 0) + (prefer.includes(d.id) ? 1 : 0);
@@ -369,11 +392,12 @@ export function buildActivity(deck, card, box, rnd = Math.random, { force = null
   const mean = c => meaning(c, deck.help), L = spec(deck), lures = L.options - 1;
   const holds = takesHolder(kindOf(card, deck.lang));
   const typable = c => c && !c.multi && c.n <= 3 && !!visible(c.answer), discontinuous = /…|\.\.\./.test(card.word);
-  // Verbe à particule : un trou qui ne prend que le verbe (« turn » dans « Turn the light on. ») laisserait la particule
-  // à l'écran, alors que c'est elle qu'il faut retenir. La phrase à trous n'est proposée à l'écrit que si le trou
+  // Verbe prépositionnel (en anglais : « prepositional & phrasal verbs ») : un trou qui ne prend que le verbe (« turn » dans
+  // « Turn the light on. », « pense » dans « J'y pense. ») laisserait à l'écran, ou hors de la question, le petit mot
+  // qu'il faut justement retenir. La phrase à trous n'est proposée à l'écrit que si le trou
   // contient le verbe entier ; sinon l'étudiant écrit le verbe d'après son sens.
   const words = unheld(apos(card.bare).toLowerCase()).replace(ARTICLE, '').trim().split(/\s+/).length;
-  const whole = c => kindOf(card, deck.lang) !== 'verbe à particule' || c.n >= words;
+  const whole = c => kindOf(card, deck.lang) !== 'verbe prépositionnel' || c.n >= words;
   const first = card.clozes.find(c => card.examples[0] && c.text === apos(card.examples[0]));      // phrase à trous du premier exemple
   // Ordre des phrases pour cette rencontre. En séance, il suit le nombre de révisions ; ailleurs (défi, aperçu), le départ est tiré au sort.
   const exs = card.examples.map(apos), rank = exampleOrder(card, box, vary ? turn : card.clozes.length ? Math.floor(rnd() * exs.length) : 0);
@@ -572,7 +596,7 @@ export class Session {
     if (!item && !this.recap && this.today.filter(id => !isNew(this.progress[id])).length >= 3) {
       // Comme tout exercice de groupe : une seule catégorie grammaticale, et jamais de fiche sans catégorie. Si les mots
       // du jour ne sont pas trois de la même catégorie, des mots déjà vus de cette catégorie complètent le tableau.
-      this.recap = true; const day = this.today.filter(id => !isNew(this.progress[id])).map(id => this.deck.byId[id]).filter(c => c && kindOf(c) !== 'autre'), by = new Map();
+      this.recap = true; const day = this.today.filter(id => !isNew(this.progress[id])).map(id => this.deck.byId[id]).filter(c => c && choosable(kindOf(c))), by = new Map();
       for (const c of day) by.set(kindOf(c), [...(by.get(kindOf(c)) || []), c]);
       const main = [...by.values()].sort((x, y) => y.length - x.length)[0] || [];
       const more = main.length && main.length < 3 ? shuffle(this.deck.cards.filter(c => !main.includes(c) && kindOf(c) === kindOf(main[0]) && this.progress[c.id] && !isNew(this.progress[c.id]) && !main.some(m => m.neighbours.includes(c.id) || c.neighbours.includes(m.id))), this.rnd).slice(0, 3 - main.length) : [];

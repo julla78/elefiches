@@ -45,6 +45,7 @@ const COLUMNS = [
   [/^(pos|nature|catégorie grammaticale)$/, 'pos'],
   [/^(genre|gender|g[ée]nero)$/, 'gender'],
   [/^(doutes?|doubts?|dudas?)$/, 'doubt'],
+  [/^(image litt[ée]rale|sens litt[ée]ral|litt[ée]ral|literal|literal image|imagen literal)$/, 'literal'],
   [/^(situation|contexte|context|situación|situacion)$/, 'situation'],
   [/^(distracteurs?|distractors?|distractores?|mots pi[eè]ges?|pi[eè]ges?)$/, 'distractors'],
 ];
@@ -110,6 +111,8 @@ function tidyCard(c) {
   if (!Array.isArray(c.examples)) c.examples = [];      // stockage abîmé ou modifié à la main : jamais une chaîne à la place d'une liste
   if (c.translations !== undefined && (typeof c.translations !== 'object' || c.translations === null || Array.isArray(c.translations))) c.translations = {};
   for (const k of TEXTS) if (c[k] !== undefined && typeof c[k] !== 'string') delete c[k]; else if (c[k]) c[k] = cut(c[k], DECK_LIMITS[k] * 4);     // coupe large avant décodage
+  // « Cette image montre le sens littéral » : vrai ou absent, rien d'autre. Un tableur l'écrit « oui », « yes », « sí », « x ».
+  if (c.literal === true || (typeof c.literal === 'string' && /^(?:oui|yes|s[ií]|true|vrai|x|1)$/i.test(c.literal.trim()))) c.literal = true; else delete c.literal;
   const fix = v => (typeof v === 'string' && v.includes('&') ? decode(v) : v);
   for (const k of TEXTS) if (c[k]) c[k] = cut(fix(c[k]), DECK_LIMITS[k]);
   // Le genre est gardé sous une seule forme (m, f, mf). « Nom masculin » dans la catégorie le donne aussi.
@@ -436,7 +439,7 @@ export function audit(deck) {
   add('auLongDef', deck.cards.filter(c => c.definition && lim.def && wc(c.definition) > lim.def));
   add('auNoExample', deck.cards.filter(c => !c.examples.length));
   add('auNoCloze', deck.cards.filter(c => c.examples.length && !c.clozes.length));
-  // « Verbe à particule » ou « modal » dans un paquet de français, « verbe pronominal » dans un paquet d'anglais : à reclasser.
+  // « Modal » dans un paquet de français ou d'espagnol, « verbe pronominal » dans un paquet d'anglais : à reclasser.
   add('auKindLang', deck.cards.filter(c => !kindAllowed(kindOf(c), deck.lang)));
   add('auDefHasWord', deck.cards.filter(c => c.definition && c.key.length >= 4 && noAcc(norm(c.definition)).split(/[^\p{L}\p{N}]+/u).includes(c.key.split(' ').pop())));
   // « A rabbit eats carrots in the garden. » : sujet en a/an suivi d'un présent simple. Naturel pour une définition
@@ -503,7 +506,7 @@ export function deckFromJSON(text, name, level) {
     translations: Object.fromEntries(Object.entries(c.translations && typeof c.translations === 'object' ? c.translations : {}).filter(([k, v]) => safeKey(k) && str(v))),
     examples: (Array.isArray(c.examples) ? c.examples : []).filter(str), theme: str(c.theme) || undefined, register: str(c.register) || undefined,
     family: str(c.family) || undefined, ipa: str(c.ipa) || undefined, image: imgRef(c.image) || undefined, audio: safeUrl(c.audio) || undefined, extra: {},
-    sheet: SHEET.test(str(c.sheet)) ? c.sheet : undefined, pos: str(c.pos) || undefined, gender: str(c.gender) || str(c.genre) || undefined, doubt: str(c.doubt) || str(c.doute) || undefined,
+    sheet: SHEET.test(str(c.sheet)) ? c.sheet : undefined, pos: str(c.pos) || undefined, literal: c.literal === true || undefined, gender: str(c.gender) || str(c.genre) || undefined, doubt: str(c.doubt) || str(c.doute) || undefined,
     marks: Array.isArray(c.marks) ? c.marks.map(m => (Array.isArray(m) && m.length === 2 ? [+m[0], +m[1]] : null)) : undefined, situation: str(c.situation) || undefined, distractors: (Array.isArray(c.distractors) ? c.distractors : []).filter(str),
   })).filter(c => c.definition || Object.keys(c.translations).length);
   if (cards.length < 3) throw new Error('too-few');
@@ -568,7 +571,7 @@ Un appart;Mot familier pour un appartement.;Elle a trouvé un appart près de la
 ` },
   en: { name: 'Modèle anglais', lang: 'en', level: 'B1', file: 'modele-anglais.csv', csv: `Word;Definition;Traduction FR;Example 1;Example 2;Example 3;Example 4;Example 5;Category;Famille;Image;Audio;IPA;Nature;Genre
 A deadline;The latest time or date by which something must be finished.;Une date limite;The deadline for the essay is Friday.;We missed the deadline by two days.;;;;University · Neutral;;;;/ˈded.laɪn/;nom;
-To hand something in;To give a piece of work to a teacher.;Rendre (un devoir);Please hand in your report by Monday.;She handed in her essay late.;;;;University · Neutral;;;;/hænd ɪn/;verbe à particule;
+To hand something in;To give a piece of work to a teacher.;Rendre (un devoir);Please hand in your report by Monday.;She handed in her essay late.;;;;University · Neutral;;;;/hænd ɪn/;verbe prépositionnel;
 A lecture;A formal talk given to a group of students.;Un cours magistral;The lecture starts at nine.;I took notes during the lecture.;;;;University · Neutral;;;;/ˈlek.tʃər/;nom;
 A tutorial;A class in which a small group of students discusses a subject with a teacher.;Un TD (travaux dirigés);We have a tutorial every Thursday.;The tutorial was cancelled today.;;;;University · Neutral;;;;/tjuːˈtɔː.ri.əl/;nom;
 ` },

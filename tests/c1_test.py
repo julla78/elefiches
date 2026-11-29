@@ -63,11 +63,12 @@ with sync_playwright() as p:
     page.locator('.decklist [data-action=edit]').first.click(); page.wait_for_selector('.cardlist')
     page.locator('.cardrow[data-action=card]').first.click(); page.wait_for_selector('form[data-submit=card] select[name=pos]')
     sel = page.locator('select[name=pos]')
-    assert [flat(x) for x in sel.locator('optgroup').evaluate_all("els => els.map(e => e.label)")] == ['Un mot', 'Verbe : auxiliaire ou construction', 'Plusieurs mots']
+    assert [flat(x) for x in sel.locator('optgroup').evaluate_all("els => els.map(e => e.label)")] == ['Un mot', 'Verbes et auxiliaires', 'Plusieurs mots']
     values = sel.locator('option').evaluate_all("els => els.map(e => e.value)")
-    assert 'verbe pronominal' in values and 'auxiliaire' in values and 'proverbe' in values and 'modal' not in values and 'verbe à particule' not in values, values
+    assert 'verbe pronominal' in values and 'auxiliaire' in values and 'proverbe' in values and 'verbe prépositionnel' in values and 'modal' not in values and 'verbe à particule' not in values and 'collocation' not in values and len([v for v in values if v]) == 17, values
     labels = [flat(x) for x in sel.locator('optgroup option').all_inner_texts()]
-    assert all(x[0] == x[0].upper() for x in labels) and 'Adjectif ou nom + préposition' in labels and 'Proverbe ou dicton' in labels, labels
+    assert all(x[0] == x[0].upper() for x in labels) and 'Adjectif ou nom + préposition (fier de quelque chose)' in labels and 'Proverbe ou dicton (Mieux vaut tard que jamais.)' in labels and 'Phrase toute faite (À tes souhaits !)' in labels and 'Verbe prépositionnel (penser à quelqu\'un)' in labels and 'Collocations / idioms / expressions (poser une question, tomber dans les pommes)' in labels, labels
+    assert all('(' in x and x.endswith(')') for x in labels), ('chaque catégorie porte son exemple entre parenthèses', labels)
     also = page.locator('label[data-also]')
     sel.select_option('nom'); assert not also.is_visible(), 'un nom : pas de case « aussi… »'
     sel.select_option('auxiliaire'); assert also.is_visible() and flat(also.inner_text()) == 'Ce mot est aussi un verbe'
@@ -89,22 +90,23 @@ with sync_playwright() as p:
     page.click('form[data-submit=import] button.primary'); page.wait_for_selector('.banner.warn [data-action=sort]')
     page.locator('.banner.warn [data-action=sort]').first.click(); page.wait_for_selector('.sortgroup')
     groups = [flat(x) for x in page.locator('section[data-sort=kind] > fieldset.sortgroup legend').all_inner_texts()]
-    assert any(g.startswith('Suggestion : verbe à particule · 3') for g in groups) and any(g.startswith('Suggestion : verbe à préposition · 1') for g in groups), groups
+    assert any(g.startswith('Suggestion : prepositional & phrasal verbs · 4') for g in groups), groups
     help_ = page.locator('details.kindhelp'); assert flat(help_.locator('summary').inner_text()) == 'Les catégories, avec un exemple' and not help_.evaluate('e => e.open')
     help_.locator('summary').click()
     names = [flat(x) for x in help_.locator('dt').all_inner_texts()]
-    assert len(names) == 20 and 'Verbe à particule' in names and 'Auxiliaire modal' in names and 'Verbe pronominal' not in names, names
+    assert len(names) == 17 and 'Prepositional & phrasal verbs' in names and 'Collocations / idioms / expressions' in names and 'Phrase toute faite' in names and 'Auxiliaire modal' in names and 'Verbe pronominal' not in names and 'Verbe à particule' not in names, names
+    assert [flat(x) for x in help_.locator('h3').all_inner_texts()] == ['Un mot', 'Verbes et auxiliaires', 'Plusieurs mots']
     exs = [flat(x) for x in help_.locator('dd.ex').all_inner_texts()]
-    assert 'to turn something on' in exs and 'Better late than never.' in exs and len(exs) == 20, exs
+    assert 'to look after someone, to turn something on' in exs and 'Better late than never.' in exs and 'a deadline, a shout-out' in exs and len(exs) == 17, exs
     assert help_.locator('dd.ex').first.get_attribute('lang') == 'en'
     page.screenshot(path=f'{out}/c1-4-classer-aide.png', full_page=True)
     assert page.input_value('select[data-sortkind]') == '', 'aucune catégorie choisie par défaut'
     page.locator('section[data-sort=kind] input[name=pick]').first.check(); page.click('[data-action=sort-move]'); page.wait_for_selector('.toast')
     assert flat(page.inner_text('.toast')) == 'Choisis d\'abord une catégorie.', page.inner_text('.toast')
     assert page.evaluate(f"{S}.decks.find(d => d.name.startsWith('Phrasal')).cards.every(c => !c.pos)"), 'rien n’est rangé sans choix'
-    page.locator('fieldset.sortgroup', has_text='Suggestion : verbe à particule').locator('[data-action=sort-confirm]').click(); page.wait_for_timeout(120)
-    got = page.evaluate(f"{S}.decks.find(d => d.name.startsWith('Phrasal')).cards.filter(c => c.pos === 'verbe à particule').map(c => [c.word, c.clozes[0] && c.clozes[0].answer])")
-    assert ['To put up with someone', 'put up with'] in got and len(got) == 3, got
+    page.locator('fieldset.sortgroup', has_text='Suggestion : prepositional & phrasal verbs').locator('[data-action=sort-confirm]').click(); page.wait_for_timeout(120)
+    got = page.evaluate(f"{S}.decks.find(d => d.name.startsWith('Phrasal')).cards.filter(c => c.pos === 'verbe prépositionnel').map(c => [c.word, c.clozes[0] && c.clozes[0].answer])")
+    assert ['To put up with someone', 'put up with'] in got and ['To look after someone', 'looks after'] in got and len(got) == 4, got
     box = page.locator('section[data-sort=kind]').bounding_box(); wide = page.evaluate("document.documentElement.scrollWidth")
     assert wide <= 390, ('pas de débordement horizontal à 390 pixels', wide)
     page.screenshot(path=f'{out}/c1-4-classer-apres.png', full_page=True)

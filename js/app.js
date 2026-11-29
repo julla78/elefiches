@@ -4,7 +4,7 @@ import { deckFromCSV, deckFromJSON, deckFromAnki, mergeDecks, audit, REGISTERS, 
 import { summary, boxOf, dueInDays, isNew, isDue, stageOf, HERD_BOX, shiftProgress, nextDueIn } from './scheduler.js';
 import { Session, Challenge, Tour, Placement, meaning, gloss, pickNew, judge, roomFor, buildActivity, ANCHOR_BOX, SELF, kindOf, suggestKind, genderOf, needsGender, GENDERED_LANGS } from './session.js';
 import { clozeParts, norm, noAcc, noArt, diffParts, remark, spoken, slug } from './match.js';
-import { KINDS, kindsFor, alsoOf, withAlso, dualOf, kindExample } from './kinds.js';
+import { KINDS, kindsFor, alsoOf, withAlso, dualOf, kindExample, kindVariant, canBeLiteral } from './kinds.js';
 import { unzip, typeOf } from './zip.js';
 import { buildPrompts, GRIDS, gridOf } from './prompts.js';
 import { openSqlite } from './sqlite.js';
@@ -799,7 +799,10 @@ const banners = () => `${store.isPersistent() ? '' : `<p class="banner warn">${t
   ${S.notice?.sort && TEACHER && S.view !== 'sort' ? `<p class="banner warn" role="status">${t('sortAlert', +S.notice.sort.n || 0)} <button type="button" class="secondary small" data-action="sort" data-id="${esc(String(S.notice.sort.id))}">${t('sortBtn')}</button></p>` : ''}`;
 
 // Catégories proposées à l'enseignant, dans l'éditeur de fiche et dans l'écran de classement.
-const kindName = k => (Object.hasOwn(STR.fr, 'pos_' + k) ? t('pos_' + k) : esc(k));
+// Le nom d'une catégorie peut dépendre de la langue du paquet : « prepositional & phrasal verbs » dans un paquet d'anglais.
+const kindName = (k, lang) => { const v = kindVariant(k, lang); return Object.hasOwn(STR.fr, 'pos_' + v) ? t('pos_' + v) : Object.hasOwn(STR.fr, 'pos_' + k) ? t('pos_' + k) : esc(k); };
+// Dans la liste, chaque catégorie porte son exemple entre parenthèses, dans la langue du paquet.
+const kindLabel = (k, lang) => { const ex = kindExample(k, lang); return cap(kindName(k, lang)) + (ex ? ` (${esc(ex)})` : ''); };
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 // Sélecteur de catégorie : trois blocs, et seulement les catégories qui existent dans la langue du paquet. Chaque choix
 // se comprend sans le nom de son bloc (tous les lecteurs d'écran ne l'annoncent pas). Une catégorie déjà portée par la
@@ -807,11 +810,11 @@ const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 // sans que l'enseignant le décide.
 const kindOptions = (lang, current, first) => {
   const groups = kindsFor(lang), known = groups.some(([, ks]) => ks.includes(current));
-  return `<option value="">${first}</option>${groups.map(([g, ks]) => `<optgroup label="${esc(t('posGroup_' + g))}">${ks.map(k => `<option value="${esc(k)}"${current === k ? ' selected' : ''}>${cap(kindName(k))}</option>`).join('')}</optgroup>`).join('')}${current && !known ? `<option value="${esc(current)}" selected>${cap(kindName(current))}</option>` : ''}`;
+  return `<option value="">${first}</option>${groups.map(([g, ks]) => `<optgroup label="${esc(t('posGroup_' + g))}">${ks.map(k => `<option value="${esc(k)}"${current === k ? ' selected' : ''}>${kindLabel(k, lang)}</option>`).join('')}</optgroup>`).join('')}${current && !known ? `<option value="${esc(current)}" selected>${cap(kindName(current, lang))}</option>` : ''}`;
 };
 // « Les catégories, avec un exemple » : une ligne par catégorie, l'exemple dans la langue du paquet.
 const kindHelp = lang => `<details class="more kindhelp"><summary>${t('kindHelp')}</summary><p class="sethint">${t('kindHelpNote')}</p>${kindsFor(lang).map(([g, ks]) => `<h3>${t('posGroup_' + g)}</h3>
-  <dl class="kinds">${ks.map(k => `<dt>${cap(kindName(k))}</dt>${Object.hasOwn(STR.fr, 'posDef_' + k) ? `<dd>${t('posDef_' + k)}</dd>` : ''}${kindExample(k, lang) ? `<dd class="ex" lang="${esc(lang)}">${esc(kindExample(k, lang))}</dd>` : ''}`).join('')}</dl>`).join('')}</details>`;
+  <dl class="kinds">${ks.map(k => `<dt>${cap(kindName(k, lang))}</dt>${Object.hasOwn(STR.fr, 'posDef_' + kindVariant(k, lang)) ? `<dd>${t('posDef_' + kindVariant(k, lang))}</dd>` : Object.hasOwn(STR.fr, 'posDef_' + k) ? `<dd>${t('posDef_' + k)}</dd>` : ''}${kindExample(k, lang) ? `<dd class="ex" lang="${esc(lang)}">${esc(kindExample(k, lang))}</dd>` : ''}`).join('')}</dl>`).join('')}</details>`;
 // Ce qu'il reste à compléter à la main dans un paquet : fiches sans catégorie, noms sans genre (français, espagnol).
 const unsorted = d => d.cards.filter(c => kindOf(c) === 'autre');
 const ungendered = d => d.cards.filter(c => needsGender(c, d.lang));
@@ -1117,12 +1120,12 @@ function sortView() {
     <section class="card sort" data-sort="kind"><h2>${t('sortKinds')}</h2>
       ${kindHelp(d.lang)}
       ${todo.length ? `<p class="sethint">${t('sortHow')}</p>
-      ${order.map(k => `<fieldset class="sortgroup"><legend>${k === 'autre' ? t('sortNoHint') : t('sortHint', kindName(k))} · ${t('nWords', groups.get(k).length)}</legend>
+      ${order.map(k => `<fieldset class="sortgroup"><legend>${k === 'autre' ? t('sortNoHint') : t('sortHint', kindName(k, d.lang))} · ${t('nWords', groups.get(k).length)}</legend>
         <ul class="picks">${groups.get(k).map(c => item(c, 'pick')).join('')}</ul>
         <div class="row"><button type="button" class="link" data-action="sort-all">${t('sortAll')}</button>
-        ${k === 'autre' ? '' : `<button type="button" class="primary small" data-action="sort-confirm" data-kind="${esc(k)}">${t('sortConfirm', kindName(k))}</button>`}</div></fieldset>`).join('')}` : `<p class="audit ok">${t('sortKindsOk')}</p>`}
+        ${k === 'autre' ? '' : `<button type="button" class="primary small" data-action="sort-confirm" data-kind="${esc(k)}">${t('sortConfirm', kindName(k, d.lang))}</button>`}</div></fieldset>`).join('')}` : `<p class="audit ok">${t('sortKindsOk')}</p>`}
       ${done.length ? `<details class="more"><summary>${t('sortDone', done.length)}</summary>
-        ${[...byKind].map(([k, cs]) => `<fieldset class="sortgroup"><legend>${cap(kindName(k))} · ${t('nWords', cs.length)}</legend><ul class="picks">${cs.map(c => item(c, 'pick')).join('')}</ul></fieldset>`).join('')}</details>` : ''}
+        ${[...byKind].map(([k, cs]) => `<fieldset class="sortgroup"><legend>${cap(kindName(k, d.lang))} · ${t('nWords', cs.length)}</legend><ul class="picks">${cs.map(c => item(c, 'pick')).join('')}</ul></fieldset>`).join('')}</details>` : ''}
       <div class="sortbar"><label>${t('sortMoveTo')} <select data-sortkind>${kindOptions(d.lang, '', t('sortChoose'))}</select></label>
         <button type="button" class="primary" data-action="sort-move">${t('sortMove')}</button></div>
     </section>
@@ -1181,7 +1184,7 @@ function editView() {
 function cardView() {
   const d = editing(), c = d.byId[S.cardId] || { translations: {}, examples: [] }, isNew = !d.byId[S.cardId];
   const langs = [...new Set([...Object.keys(LANG_NAMES).filter(l => l !== d.lang), ...Object.keys(c.translations)])];
-  const raw = isNew ? 'autre' : suggestKind(c, d.lang), guessed = Object.hasOwn(STR.fr, 'pos_' + raw) ? t('pos_' + raw) : esc(raw);
+  const raw = isNew ? 'autre' : suggestKind(c, d.lang), guessed = kindName(raw, d.lang);
   const art = isNew ? '' : genderOf({ word: c.word });      // genre que l'article de la fiche donne déjà (« un », « une »)
   const field = (name, label, value, attrs = '') => `<label>${label} <input name="${name}" value="${esc(value || '')}" autocomplete="off" ${attrs}></label>`;
   return `<button class="link" data-action="edit" data-id="${d.id}">← ${esc(d.name)}</button>
@@ -1204,6 +1207,8 @@ function cardView() {
       <fieldset><legend>${t('fImg')}</legend>
         <img class="illus" data-preview="image" src="${esc(S.draft.image || '')}" alt="" ${S.draft.image ? '' : 'hidden'}>
         <input type="file" data-file="image" accept="image/*" aria-label="${t('fImg')}">
+        <div data-literal${canBeLiteral(kindOf(c)) ? '' : ' hidden'}><label class="pick"><input type="checkbox" name="literal"${c.literal && canBeLiteral(kindOf(c)) ? ' checked' : ''}> <span>${t('fImgLiteral')}</span></label>
+        <p class="sethint">${t('fImgLiteralHint')}</p></div>
         <button type="button" class="link" data-action="clear" data-key="image">${t('remove')}</button></fieldset>
       <fieldset><legend>${t('fAudio')}</legend>
         <p class="meta" data-preview="audio">${S.draft.audio ? '🔊 ✓' : '—'}</p>
@@ -1222,7 +1227,7 @@ async function saveCard(form) {
   if (!v('word') || !(v('definition') || Object.keys(translations).length)) { S.notice = { bad: true, text: t('errCard') }; return toast(t('errCard')); }
   const data = { word: v('word'), definition: v('definition') || undefined, translations, examples: v('examples').split(/\n+/).map(x => x.trim()).filter(Boolean),
     situation: v('situation') || undefined, distractors: v('distractors').split('|').map(x => x.trim()).filter(Boolean),
-    theme: v('theme') || undefined, register: v('register') || undefined, family: v('family') || undefined, ipa: v('ipa') || undefined, pos: withAlso(v('pos'), !!form.also?.checked) || undefined, gender: v('gender') || undefined, doubt: v('doubt') || undefined,
+    theme: v('theme') || undefined, register: v('register') || undefined, family: v('family') || undefined, ipa: v('ipa') || undefined, pos: withAlso(v('pos'), !!form.also?.checked) || undefined, gender: v('gender') || undefined, doubt: v('doubt') || undefined, literal: (!!form.literal?.checked && canBeLiteral(kindOf({ pos: v('pos') }))) || undefined,
     image: safeUrl(S.draft.image) || undefined, audio: safeUrl(S.draft.audio) || undefined };
   d.demo = false;      // une fiche modifiée : ce n'est plus la démonstration d'origine, elle ne sera jamais remplacée
   const old = d.byId[S.cardId];
@@ -2045,7 +2050,7 @@ app.addEventListener('click', e => {
   else if (action === 'offer') { if ((S.view || 'home') === 'home') setSmall(id, b.dataset.v === 'yes', true); }
   else if (action === 'small') { const pl = S.progress[id]?._plan; if ((S.view || 'home') === 'home' && pl && (pl.offer || pl.small) && S.decks.some(x => x.id === id && planned(x))) setSmall(id, b.dataset.v === 'on'); }
   else if (action === 'plan-keep') keepPlan(id, b.dataset.v, +b.dataset.k);
-  else if (action === 'rem-day') { if (!['home', 'plan'].includes(S.view || 'home')) return; S.remind = { ...S.remind, days: toggleDay(myDays(), b.dataset.v) }; saveSettings(); render(); app.querySelector(`[data-action=rem-day][data-v="${CSS.escape(String(b.dataset.v))}"]`)?.focus({ preventScroll: true }); }
+  else if (action === 'rem-day') { if (!['home', 'plan'].includes(S.view || 'home')) return; if (S.sandbox) return toast(t('sbNoRemind')); S.remind = { ...S.remind, days: toggleDay(myDays(), b.dataset.v) }; saveSettings(); render(); app.querySelector(`[data-action=rem-day][data-v="${CSS.escape(String(b.dataset.v))}"]`)?.focus({ preventScroll: true }); }
   else if (action === 'next') { if (held()) return; if (S.feedback?.shownAt && S.session && !S.session.challenge) addStay(S.measure, Date.now() - S.feedback.shownAt); advance(); }      // après une erreur, la bonne réponse reste au moins trois secondes
   else if (action === 'home' || action === 'quit') { stopRace(); dropRecording(); if (S.session) { saveProgress(S.session.deck.id); if (!S.session.challenge) saveMeasure(); } S.stepAt = 0; S.view = 'home'; S.session = null; window.scrollTo?.(0, 0); render(); }
   else if (action === 'teacher') { if (!TEACHER) return; if (S.session) S.session = null; S.view = 'teacher'; S.notice = null; S.confirmDel = null; window.scrollTo?.(0, 0); render(); }
@@ -2238,10 +2243,12 @@ app.addEventListener('error', e => {
 app.addEventListener('change', e => {
   if (S.locked || sbBusy) return;
   if (e.target.dataset.file) return attach(e.target);
-  if (e.target.dataset.remind) { S.remind = { ...S.remind, time: e.target.value || '18:00' }; return saveSettings(); }
+  if (e.target.dataset.remind) { if (S.sandbox) { toast(t('sbNoRemind')); return render(); } S.remind = { ...S.remind, time: e.target.value || '18:00' }; return saveSettings(); }      // en mode essai, les vrais rappels de l'appareil ne changent pas
   if (e.target.dataset.pos !== undefined) {      // la case « aussi… » n'existe que pour un verbe, un auxiliaire ou un modal
     const box = e.target.form?.querySelector('[data-also]'), dual = dualOf(e.target.value);
     if (box) { box.hidden = !dual; box.querySelector('input').checked = false; if (dual) box.querySelector('span').textContent = t(dual === 'verbe' ? 'fAlsoVerb' : 'fAlsoAux'); }
+    const lit = e.target.form?.querySelector('[data-literal]'), can = canBeLiteral(kindOf({ pos: e.target.value }));      // la case de l'image littérale suit la catégorie
+    if (lit) { lit.hidden = !can; if (!can) lit.querySelector('input').checked = false; }
     return;
   }
   if (e.target.dataset.grid) {                 // grille des planches : colonnes ou rangées
