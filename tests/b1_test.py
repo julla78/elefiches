@@ -5,7 +5,7 @@
 #      dans un paquet d'anglais ; la case « Cette image montre le sens littéral », seulement pour une expression ou un
 #      proverbe, et qui se garde.
 #   3. « Adjectif ou nom + préposition » : jamais de question à choix à l'écran, l'étudiant écrit.
-#   4. Expressions : un choix n'oppose que des groupes de même forme.
+#   4. « Collocations / idioms / expressions » : toujours écrites, jamais de question à choix.
 #   5. Mode essai : toucher un jour ou l'heure du rappel ne change pas les vrais réglages.
 import sys, re, os, tempfile
 from playwright.sync_api import sync_playwright
@@ -40,7 +40,7 @@ FORCE = """async ([word, force, box]) => {
   const m = await import('./js/session.js'), S = window.__elefiches.state, d = S.session.deck, card = d.cards.find(c => c.word === word);
   const a = m.buildActivity(d, card, box, Math.random, { force });
   const st = window.__elefiches.step; st.card = card; st.activity = a; st.intro = false; S.local = null; S.feedback = null; window.__elefiches.rerender();
-  return { type: a.type, options: a.options || null, shapes: (a.options || []).map(o => { const c = d.cards.find(x => x.word.toLowerCase() === String(o).toLowerCase() || m.meaning(x, d.help) === o); return c ? m.unitShape(c, d.lang) : '?'; }) }; }"""
+  return { type: a.type, options: a.options || null }; }"""
 
 with sync_playwright() as p:
     b = p.chromium.launch(); c = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, locale='fr-FR'); page = c.new_page()
@@ -121,15 +121,12 @@ with sync_playwright() as p:
                 assert got['options'] is None, (word, force, box, got)
                 assert page.locator('#app .options').count() == 0 and page.locator('#app form.typed, #app .bank').count() >= 1, (word, force, got['type'], 'à l’écran : pas de choix')
     page.evaluate(FORCE, ['Afraid of something', 'qcm', 3]); page.screenshot(path=f'{out}/b1-3-mot-preposition-ecrit.png')
-    seen = 0
     for word in ('To make a mistake', 'To take a break', 'To cost an arm and a leg', 'Heavy rain', 'A piece of cake'):
-        for force in ('qcm', 'qcm-rev'):
-            for _ in range(6):
-                got = page.evaluate(FORCE, [word, force, 2])
-                if got['options']: seen += 1; assert len(set(got['shapes'])) == 1 and '?' not in got['shapes'], (word, force, got)
-    assert seen >= 12, ('les groupes verbaux gardent des questions à choix', seen)
-    for _ in range(8): assert page.evaluate(FORCE, ['A piece of cake', 'qcm-rev', 2])['options'] is None, 'seul groupe nominal du paquet : il s’écrit'
-    got = page.evaluate(FORCE, ['To make a mistake', 'qcm-rev', 2]); page.screenshot(path=f'{out}/b1-4-expressions-meme-forme.png')
+        for force in ('qcm', 'qcm-rev', 'cloze-choice'):
+            for box in (1, 2, 3):
+                got = page.evaluate(FORCE, [word, force, box])
+                assert got['options'] is None and page.locator('#app .options').count() == 0 and page.locator('#app form.typed, #app .bank').count() >= 1, (word, force, box, got)
+    page.evaluate(FORCE, ['To make a mistake', 'qcm-rev', 2]); page.screenshot(path=f'{out}/b1-4-expression-ecrite.png')
 
     # ---- 5. Mode essai : les vrais rappels ne changent pas.
     page.goto('about:blank'); page.goto(teacher); page.wait_for_selector('.deck'); page.click('[data-action=teacher]'); page.wait_for_selector('.sbcard')
@@ -144,6 +141,7 @@ with sync_playwright() as p:
     if page.locator('#remtime').count():
         page.fill('#remtime', '07:05'); page.dispatch_event('#remtime', 'change'); page.wait_for_timeout(100)
         assert page.evaluate(f"JSON.stringify({S}.remind || null)") == before, 'l’heure du rappel n’a pas bougé'
+        assert page.input_value('#remtime') != '07:05', 'le champ reprend sa valeur'
     page.screenshot(path=f'{out}/b1-5-mode-essai-rappels.png')
 
     assert not errs, errs

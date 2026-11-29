@@ -1825,7 +1825,7 @@ t('catégories : types de fiches, mots d’attente jamais exigés, auxiliaires',
   assert.equal(sp(STR.fr.pos_expression), 'collocations / idioms / expressions'); assert.equal(sp(STR.en.pos_expression), 'collocations / idioms / expressions'); assert.equal(sp(STR.fr.pos_formule), 'phrase toute faite');
   assert.equal(sp(STR.fr.posGroup_verb), 'Verbes et auxiliaires'); assert.equal(sp(STR.fr.fImgLiteral), 'Cette image montre le sens littéral'); assert.equal(sp(STR.es.pos_formule), 'fórmula rutinaria');
   // « Adjectif ou nom + préposition » : deux natures réunies, donc aucune question à choix.
-  assert.ok(K.choosable('nom') && K.choosable('expression') && K.choosable('verbe prépositionnel') && !K.choosable('autre') && !K.choosable('mot + préposition'));
+  assert.ok(K.choosable('nom') && K.choosable('verbe prépositionnel') && K.choosable('proverbe') && K.choosable('formule') && !K.choosable('autre') && !K.choosable('mot + préposition') && !K.choosable('expression'));
   assert.equal(K.kindsFor('fr').length, 3); assert.ok(K.kindAllowed('nom', 'de') && !K.kindAllowed('modal', 'de') && !K.kindAllowed('modal', ''));
   for (const l of ['fr', 'en', 'es']) {
     for (const k of K.KINDS) assert.ok(STR[l]['pos_' + k], `nom de « ${k} » en ${l}`);
@@ -1912,30 +1912,34 @@ t('catégories : types de fiches, mots d’attente jamais exigés, auxiliaires',
   for (let i = 0; i < 30; i++) for (const force of ['qcm', 'qcm-rev', 'cloze-choice', undefined]) for (let box = 1; box <= 5; box++) { const a = buildActivity(adj, adj.cards[i % 5], box, Math.random, force ? { force } : {}); assert.ok(!a.options && !a.pairs, 'mot + préposition : ' + a.type); }
   assert.deepEqual(cluster(adj, adj.cards, 5, Math.random), [], 'pas d’associations non plus');
   assert.ok(buildActivity(adj, adj.cards[0], 3, Math.random, { force: 'type' }).accepted.includes('afraid of'), 'le mot d’attente n’est pas exigé');
-  // Dans « expression » : un choix n'oppose que des groupes de même forme (verbal, nominal, autre) et de longueur voisine.
-  const { unitShape } = await import('../js/session.js');
-  const ex = prepare({ name: 'e', lang: 'en', level: 'B1', cards: [mk('Heavy rain', 'collocation', ['There was heavy rain all night.', 'Heavy rain is expected.']), mk('Fast food', 'collocation', ['I never eat fast food.', 'Fast food is cheap.']),
+  // Même avec des mots pièges écrits pour la fiche : aucune phrase à trous à choix pour « adjectif ou nom + préposition ».
+  const adj2 = prepare({ name: 'a2', lang: 'en', level: 'B1', cards: adj.cards.map((c, i) => mk(c.word, 'mot + préposition', c.examples, i ? {} : { distractors: ['proud of', 'keen on', 'fond of'] })) });
+  for (let i = 0; i < 40; i++) for (let box = 1; box <= 5; box++) assert.ok(!buildActivity(adj2, adj2.cards[0], box, Math.random, { force: 'cloze-choice' }).options, 'mots pièges de la fiche ignorés pour cette catégorie');
+  // Verbe prépositionnel : dans une phrase à trous à choix, le trou prend le verbe ET son petit mot ; sinon la préposition
+  // restée dans la phrase désignerait la réponse (« Il ___ des soldes. » élimine tous les verbes en « à »).
+  const vp = prepare({ name: 'vp', lang: 'fr', level: 'B1', cards: [mk('Profiter de quelque chose', 'verbe prépositionnel', ['Il profite des soldes.', 'Nous profitons du soleil.']), mk('Penser à quelqu’un', 'verbe prépositionnel', ['Je pense à toi.', 'Elle pense à ses amis.']),
+    mk('Participer à quelque chose', 'verbe à préposition', ['Il participe à la réunion.', 'Tu participes au concours.']), mk('Renoncer à quelque chose', 'verbe prépositionnel', ['Elle renonce à son projet.', 'Je renonce au voyage.']), mk('Compter sur quelqu’un', 'verbe prépositionnel', ['Je compte sur toi.', 'Il compte sur ses parents.'])] });
+  let gaps = 0;
+  for (const c of vp.cards) for (let i = 0; i < 30; i++) for (let box = 1; box <= 5; box++) { const a = buildActivity(vp, c, box, Math.random, { force: 'cloze-choice' }); if (a.type !== 'cloze-choice') continue; gaps++; for (const o of a.options) assert.equal(o.trim().split(/\s+/).length, 2, `« ${a.cloze.text} » : chaque proposition a son verbe et sa préposition (${o})`); }
+  assert.ok(gaps > 100, 'les verbes prépositionnels gardent la phrase à trous à choix quand le trou est entier');
+  for (let i = 0; i < 30; i++) assert.notEqual(buildActivity(vp, vp.cards[0], 1, Math.random, { force: 'cloze-choice' }).type, 'cloze-choice', '« profite des » : préposition contractée, pas de trou entier, donc pas de choix');
+  // La terminaison d'un verbe en plusieurs mots se lit sur le verbe : « rely on » n'est jamais proposé face à « breaks down ».
+  const ph = prepare({ name: 'ph', lang: 'en', level: 'B1', cards: [mk('To break down', 'phrasal verb', ['The bus breaks down every week.', 'It breaks down a lot.']), mk('To rely on someone', 'phrasal verb', ['She relies on her sister.', 'You can rely on me.']),
+    mk('To turn something on', 'phrasal verb', ['He turns on the radio.', 'She turned on the light.']), mk('To give up', 'phrasal verb', ['He gives up too fast.', 'They give up easily.']), mk('To look after someone', 'phrasal verb', ['She looks after her brother.', 'He looked after the dog.']), mk('To carry on', 'phrasal verb', ['He carries on working.', 'They carry on.'])] });
+  let infl = 0;
+  for (const c of ph.cards) for (let i = 0; i < 40; i++) { const a = buildActivity(ph, c, 2, Math.random, { force: 'cloze-choice' }); if (a.type !== 'cloze-choice') continue; infl++; const end = w => (/s$/.test(w.split(' ')[0]) ? 's' : /ed$/.test(w.split(' ')[0]) ? 'ed' : '-'); for (const o of a.options) assert.equal(end(o), end(a.answer), `${a.answer} face à ${o} : la terminaison du verbe trahirait la réponse`); }
+  assert.ok(infl > 50, 'des phrases à trous à choix existent pour ces verbes');
+  // « Collocations / idioms / expressions » : toujours écrites. Aucune question à choix, aucune association, même avec des
+  // mots pièges écrits pour la fiche : la forme du groupe (verbal, nominal, autre) désignerait la réponse.
+  const ex = prepare({ name: 'e', lang: 'en', level: 'B1', cards: [mk('Heavy rain', 'collocation', ['There was heavy rain all night.', 'Heavy rain is expected.'], { distractors: ['strong rain', 'big rain', 'hard rain'] }), mk('Fast food', 'collocation', ['I never eat fast food.', 'Fast food is cheap.']),
     mk('To make a mistake', 'collocation', ['I made a mistake.', 'Everybody makes a mistake.']), mk('To take a break', 'expression', ['Let us take a break.', 'She takes a break at ten.']), mk('A piece of cake', 'idiom', ['The test was a piece of cake.', 'It is a piece of cake.']),
-    mk('To be on cloud nine', 'idiom', ['She is on cloud nine.', 'I was on cloud nine.']), mk('Once in a blue moon', 'idiom', ['I see him once in a blue moon.', 'It happens once in a blue moon.']), mk('To cost an arm and a leg', 'idiom', ['It costs an arm and a leg.', 'That car cost an arm and a leg.']),
-    mk('To rain cats and dogs', 'expression idiomatique', ['It is raining cats and dogs.', 'It rained cats and dogs.']), mk('A blessing in disguise', 'idiom', ['It was a blessing in disguise.', 'Losing that job was a blessing in disguise.']), mk('A drop in the ocean', 'idiom', ['It is a drop in the ocean.', 'Ten euros is a drop in the ocean.'])] });
+    mk('To be on cloud nine', 'idiom', ['She is on cloud nine.', 'I was on cloud nine.']), mk('Once in a blue moon', 'collocations / idioms / expressions', ['I see him once in a blue moon.', 'It happens once in a blue moon.']), mk('To some extent', 'expression idiomatique', ['It is true to some extent.', 'To some extent, yes.'])] });
   for (const c of ex.cards) assert.equal(kindOf(c), 'expression', c.word);
-  assert.deepEqual(ex.cards.map(c => unitShape(c, 'en')), ['', '', 'v', 'v', 'n', 'v', '', 'v', 'v', 'n', 'n']);
-  const byText = new Map(ex.cards.flatMap(c => [[c.word.toLowerCase(), c], [meaning(c, ex.help), c]])), len = w => w.replace(/^(?:to|a|an|the)\s+/i, '').trim().split(/\s+/).length;
-  let choices = 0;
-  for (const c of ex.cards) for (let i = 0; i < 40; i++) for (const force of ['qcm', 'qcm-rev', 'cloze-choice']) {
-    const a = buildActivity(ex, c, 2, Math.random, { force }); if (!a.options || a.type === 'cloze-choice') continue;
-    choices++;
-    for (const o of a.options) { const d = byText.get(String(o).toLowerCase()) || byText.get(o); assert.ok(d, 'proposition reconnue : ' + o); assert.equal(unitShape(d, 'en'), unitShape(c, 'en'), `${c.word} face à ${d.word} : formes différentes`); if (a.type === 'qcm-rev') assert.ok(Math.abs(len(d.word) - len(c.word)) <= 1, `${c.word} face à ${d.word} : plus d’un mot d’écart`); }
-  }
-  assert.ok(choices > 200, 'les expressions gardent des questions à choix quand elles sont sûres');
-  for (let i = 0; i < 20; i++) { const g = cluster(ex, ex.cards, 5, Math.random); assert.ok(g.length >= 3 && new Set(g.map(c => unitShape(c, 'en'))).size === 1, 'associations : une seule forme par groupe'); }
-  // En français et en espagnol, un groupe verbal se lit à l'infinitif qu'un exemple conjugue ; « hier soir » n'en est pas un.
-  const sh = (word, examples, lang = 'fr', pos = 'expression') => unitShape({ word, pos, examples }, lang);
-  assert.equal(sh('Poser une question', ['Je pose une question.', 'Elle veut poser une question.']), 'v'); assert.equal(sh('Poser une question', ['Je voudrais poser une question.']), '', 'jamais conjugué dans les exemples : forme non lue');
-  assert.equal(sh('Hier soir', ['Je suis sorti hier soir.', 'Hier soir, il a plu.']), ''); assert.equal(sh('Un coup de main', ['Tu me donnes un coup de main ?']), 'n'); assert.equal(sh('Se faire du souci', ['Je me fais du souci.']), 'v');
-  assert.equal(sh('S’en aller', ['Je m’en vais.']), 'v'); assert.equal(sh('Cometer un error', ['Cometí un error.'], 'es'), 'v'); assert.equal(sh('Ayer por la tarde', ['Llegó ayer por la tarde.'], 'es'), ''); assert.equal(sh('Una mano', ['x'], 'es'), 'n');
-  assert.equal(sh('Poser une question', ['Je pose une question.'], 'fr', 'verbe'), '', 'hors de la catégorie « expression », rien ne change'); assert.equal(sh('Poser (une question)', ['Je pose.'], 'de'), '');
-  for (const bad of [null, {}, { word: 5, pos: 'expression' }, { word: 'Poser une question', pos: 'expression', examples: 'x' }, { word: 'Poser une question', pos: 'expression', examples: [null, 7] }]) assert.equal(typeof unitShape(bad, 'fr'), 'string');
+  const seenTypes = new Set();
+  for (const c of ex.cards) for (let i = 0; i < 25; i++) for (const force of ['qcm', 'qcm-rev', 'cloze-choice', undefined]) for (let box = 1; box <= 5; box++) { const a = buildActivity(ex, c, box, Math.random, force ? { force } : {}); assert.ok(!a.options && !a.pairs, `${c.word} : ${a.type} avec un choix`); seenTypes.add(a.type); }
+  assert.ok(seenTypes.has('type') && [...seenTypes].every(x => ['type', 'cloze-type', 'order', 'situation-type', 'sentence', 'number', 'speak', 'listen-type'].includes(x)), 'formes écrites seulement : ' + [...seenTypes]);
+  assert.deepEqual(cluster(ex, ex.cards, 5, Math.random), [], 'pas d’associations entre expressions');
+  assert.ok(!('unitShape' in await import('../js/session.js')), 'la lecture automatique de la forme est retirée');
   assert.ok(K.canBeLiteral('expression') && K.canBeLiteral('proverbe') && !K.canBeLiteral('nom') && !K.canBeLiteral('formule') && !K.canBeLiteral('verbe prépositionnel') && !K.canBeLiteral('autre') && !K.canBeLiteral(undefined));
   // « Cette image montre le sens littéral » : vrai ou absent ; gardé dans le fichier des étudiants ; lu dans un tableur.
   const lit = prepare({ name: 'l', lang: 'fr', level: 'B1', cards: [mk('Tomber dans les pommes', 'expression', ['Il [tombe dans les pommes].'], { literal: true }), mk('Poser un lapin', 'expression', ['Il m’a [posé un lapin].'], { literal: 'Oui' }), mk('Avoir le cafard', 'expression', ['J’[ai le cafard].'], { literal: 'non' }),

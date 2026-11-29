@@ -814,7 +814,7 @@ const kindOptions = (lang, current, first) => {
 };
 // « Les catégories, avec un exemple » : une ligne par catégorie, l'exemple dans la langue du paquet.
 const kindHelp = lang => `<details class="more kindhelp"><summary>${t('kindHelp')}</summary><p class="sethint">${t('kindHelpNote')}</p>${kindsFor(lang).map(([g, ks]) => `<h3>${t('posGroup_' + g)}</h3>
-  <dl class="kinds">${ks.map(k => `<dt>${cap(kindName(k, lang))}</dt>${Object.hasOwn(STR.fr, 'posDef_' + kindVariant(k, lang)) ? `<dd>${t('posDef_' + kindVariant(k, lang))}</dd>` : Object.hasOwn(STR.fr, 'posDef_' + k) ? `<dd>${t('posDef_' + k)}</dd>` : ''}${kindExample(k, lang) ? `<dd class="ex" lang="${esc(lang)}">${esc(kindExample(k, lang))}</dd>` : ''}`).join('')}</dl>`).join('')}</details>`;
+  <dl class="kinds">${ks.map(k => `<dt${kindVariant(k, lang) !== k ? ` lang="${esc(String(lang).slice(0, 2))}"` : ''}>${cap(kindName(k, lang))}</dt>${Object.hasOwn(STR.fr, 'posDef_' + kindVariant(k, lang)) ? `<dd>${t('posDef_' + kindVariant(k, lang))}</dd>` : Object.hasOwn(STR.fr, 'posDef_' + k) ? `<dd>${t('posDef_' + k)}</dd>` : ''}${kindExample(k, lang) ? `<dd class="ex" lang="${esc(lang)}">${esc(kindExample(k, lang))}</dd>` : ''}`).join('')}</dl>`).join('')}</details>`;
 // Ce qu'il reste à compléter à la main dans un paquet : fiches sans catégorie, noms sans genre (français, espagnol).
 const unsorted = d => d.cards.filter(c => kindOf(c) === 'autre');
 const ungendered = d => d.cards.filter(c => needsGender(c, d.lang));
@@ -2243,12 +2243,12 @@ app.addEventListener('error', e => {
 app.addEventListener('change', e => {
   if (S.locked || sbBusy) return;
   if (e.target.dataset.file) return attach(e.target);
-  if (e.target.dataset.remind) { if (S.sandbox) { toast(t('sbNoRemind')); return render(); } S.remind = { ...S.remind, time: e.target.value || '18:00' }; return saveSettings(); }      // en mode essai, les vrais rappels de l'appareil ne changent pas
+  if (e.target.dataset.remind) { if (S.sandbox) { e.target.value = (S.remind && S.remind.time) || '18:00'; return toast(t('sbNoRemind')); } S.remind = { ...S.remind, time: e.target.value || '18:00' }; return saveSettings(); }      // en mode essai, les vrais rappels de l'appareil ne changent pas
   if (e.target.dataset.pos !== undefined) {      // la case « aussi… » n'existe que pour un verbe, un auxiliaire ou un modal
     const box = e.target.form?.querySelector('[data-also]'), dual = dualOf(e.target.value);
     if (box) { box.hidden = !dual; box.querySelector('input').checked = false; if (dual) box.querySelector('span').textContent = t(dual === 'verbe' ? 'fAlsoVerb' : 'fAlsoAux'); }
     const lit = e.target.form?.querySelector('[data-literal]'), can = canBeLiteral(kindOf({ pos: e.target.value }));      // la case de l'image littérale suit la catégorie
-    if (lit) { lit.hidden = !can; if (!can) lit.querySelector('input').checked = false; }
+    if (lit) lit.hidden = !can;      // la coche est gardée si l'on ne fait que traverser une autre catégorie ; l'enregistrement la retire pour un nom
     return;
   }
   if (e.target.dataset.grid) {                 // grille des planches : colonnes ou rangées

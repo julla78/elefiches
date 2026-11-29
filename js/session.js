@@ -159,29 +159,12 @@ export const startOf = (text, lang) => {
 // Ressemblance entre deux fiches pour un même exercice : nature d'abord, puis début, genre, thème.
 const alike = (deck, a, b, ta, tb) => (startOf(ta, deck.lang) === startOf(tb, deck.lang) ? 8 : 0)
   + (!genderOf(a) || !genderOf(b) || genderOf(a) === genderOf(b) ? 4 : 0) + (a.theme && a.theme === b.theme ? 2 : 0);
-// « Collocations / idioms / expressions » réunit des groupes verbaux (« to make a mistake », « poser une question »), des
-// groupes nominaux (« a piece of cake », « un coup de main ») et d'autres (« once in a blue moon »). Les opposer laisserait
-// la grammaire de la phrase, ou la forme des définitions, donner la réponse. Un choix n'oppose donc que des groupes de
-// même forme. La forme se lit sur ce qui est écrit, sans rien deviner au-delà : « to » en anglais ; un pronom réfléchi,
-// ou un premier mot à terminaison d'infinitif qu'un exemple au moins conjugue, en français et en espagnol (« hier soir »
-// ne se conjugue pas) ; un article. Les groupes dont la forme ne se lit pas restent entre eux.
-const wordIn = (w, text) => new RegExp('(?<![\\p{L}])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}])', 'iu').test(apos(String(text || '')));
-export function unitShape(c, lang) {
-  if (kindOf(c, lang) !== 'expression') return '';
-  const l2 = String(lang || '').slice(0, 2).toLowerCase(), word = apos(String(c.word || '')).replace(/\s*\([^)]*\)/g, '').trim(), first = word.split(/\s+/)[0] || '';
-  if (l2 === 'en') return /^to\s+\S/i.test(word) ? 'v' : ART_OF.en.test(word) ? 'n' : '';
-  if (!['fr', 'es'].includes(l2)) return '';
-  if (ART_OF[l2].test(word)) return 'n';
-  if (/^(?:se\s+\S|s'\S)/i.test(word)) return 'v';
-  const ex = (Array.isArray(c.examples) ? c.examples : []).filter(x => typeof x === 'string' && x.trim());
-  return first.length > 2 && VERB_END[l2].test(first) && ex.some(x => !wordIn(first, x)) ? 'v' : '';
-}
 // Réunit jusqu'à n fiches de la MÊME catégorie grammaticale, de préférence de même début et de même thème, autour d'une
 // fiche tirée au sort. S'il n'existe pas « min » fiches d'une même catégorie, renvoie une liste vide : mieux vaut pas
 // d'exercice de groupe qu'un groupe où la grammaire donne la réponse.
 export function cluster(deck, cards, n, rnd, min = 3) {
   const pool = shuffle(cards, rnd), by = new Map();
-  for (const c of pool) { const k = kindOf(c, deck.lang); if (choosable(k)) { const g = k + '|' + unitShape(c, deck.lang); by.set(g, [...(by.get(g) || []), c]); } }      // fiche sans catégorie, ou « adjectif ou nom + préposition » : jamais dans un groupe
+  for (const c of pool) { const k = kindOf(c, deck.lang); if (choosable(k)) by.set(k, [...(by.get(k) || []), c]); }      // fiche sans catégorie, « adjectif ou nom + préposition », expression : jamais dans un groupe
   const groups = [...by.values()].filter(g => g.length >= min); if (!groups.length) return [];
   const group = groups.find(g => g.includes(pool[0])) || groups.sort((x, y) => y.length - x.length)[0], seed = group[0];
   return [seed, ...group.slice(1).map((c, k) => ({ c, k, v: alike(deck, seed, c, seed.bare, c.bare) })).sort((x, y) => y.v - x.v || x.k - y.k).slice(0, n - 1).map(x => x.c)];
@@ -218,9 +201,8 @@ function distractors(deck, card, n, rnd, textOf, prefer = [], { form = false, st
   const mine = textOf(card), used = new Set([mine]), out = [], kind = kindOf(card, deck.lang);
   // Règle : même catégorie grammaticale, toujours. « mixed » n'est qu'un dernier recours, quand aucune forme d'exercice
   // n'a pu être construite autrement (fiche seule de sa catégorie) : la fiche doit tout de même pouvoir être révisée.
-  // « Adjectif ou nom + préposition » réunit deux natures : aucune question à choix, l'étudiant écrit (voir choosable).
-  // Dans « expression », en plus : même forme de groupe (voir unitShape).
-  const shape = unitShape(card, deck.lang), same = d => mixed || (choosable(kind) && kindOf(d, deck.lang) === kind && unitShape(d, deck.lang) === shape);
+  // « Adjectif ou nom + préposition » et les expressions : aucune question à choix, l'étudiant écrit (voir choosable).
+  const same = d => mixed || (choosable(kind) && kindOf(d, deck.lang) === kind);
   // Dans une phrase à trou, ce que la phrase impose n'est pas une préférence mais un filtre : le début du mot après
   // « l' » ou « an » (strict), le genre après « un » ou « sa » (gender), le nombre d'un nom (number). Un mot piège qui
   // ne tiendrait pas dans la phrase s'élimine sans connaître son sens ; mieux vaut alors une autre forme d'exercice.
@@ -229,7 +211,7 @@ function distractors(deck, card, n, rnd, textOf, prefer = [], { form = false, st
   // (un « le » seul face à trois groupes se repère sans rien savoir). Dans une phrase à trou, la règle est plus stricte
   // encore : même nombre de mots que la réponse (voir formFor).
   // Entre deux groupes de mots, la longueur ne doit pas trahir la réponse : un mot d'écart au plus (« to give up » et
-  // « to look after someone », jamais « heavy rain » face à « to be on cloud nine »). Le mot d'attente ne compte pas.
+  // « to look after someone », jamais « Mieux vaut tard que jamais. » face à un proverbe de dix mots). Le mot d'attente ne compte pas.
   const holds = takesHolder(kind), size = x => { const w = apos(String(x)).replace(/\s*\([^)]*\)/g, '').trim().toLowerCase(); return (holds ? unheld(w) : w).replace(ARTICLE, '').trim().split(/\s+/).length; };
   const near = t => Math.abs(size(t) - size(mine)) <= 1;
   const fits = (d, t) => (!form || (single(t) === single(mine) && near(t))) && (!strict || startOf(t, deck.lang) === startOf(mine, deck.lang)) && (!gender || (!!genderOf(card) && genderOf(d) === genderOf(card))) && (!number || (numberOf(d) === numberOf(card) && !(genderOf(card) && genderOf(d) && genderOf(d) !== genderOf(card))));      // un nom : jamais un genre contraire, l'accord peut être n'importe où dans la phrase
@@ -407,7 +389,11 @@ export function buildActivity(deck, card, box, rnd = Math.random, { force = null
   // le mot piège est donné à sa forme de base lui aussi. Si la réponse est fléchie (« embauché », « cows »), il faut une
   // forme du mot piège qui se termine de la même façon (« licencié », « pigs »). Aucune forme convenable : la fiche n'est
   // pas proposée, plutôt qu'un mot qui ne tiendrait pas dans la phrase.
-  const lemma = c => apos(c.bare).replace(/^de (?:la\s+|l')/i, '').replace(ARTICLE, '').trim(), count = x => x.trim().split(/\s+/).length, verb = isVerb(kindOf(card, deck.lang)), last = x => shapeOf(x, deck.lang, verb);
+  const lemma = c => apos(c.bare).replace(/^de (?:la\s+|l')/i, '').replace(ARTICLE, '').trim(), count = x => x.trim().split(/\s+/).length, verb = isVerb(kindOf(card, deck.lang));
+  // Terminaison d'une forme : pour un verbe en plusieurs mots, elle se lit sur le verbe lui-même (« breaks » dans « breaks down »,
+  // « souvient » dans « se souvient de »), pas sur le petit mot qui le suit : sinon « rely on » passerait pour la forme de « breaks down ».
+  const headOf = x => { const w = apos(String(x)).trim().split(/\s+/); return verb && w.length > 1 ? (/^(?:me|te|se|nous|vous|nos|os|[mts]')$/i.test(w[0]) ? w[1] : w[0]) : String(x); };
+  const last = x => shapeOf(headOf(x), deck.lang, verb);
   const formFor = (answer, d) => {
     const base = answer.toLowerCase() === lemma(card).toLowerCase();
     const pool = base ? [lemma(d)] : d.clozes.filter(x => !x.multi).map(x => lowerFirst(x.answer, d.word)).filter(f => f.toLowerCase() !== lemma(d).toLowerCase() && last(f) === last(answer));
@@ -472,7 +458,9 @@ export function buildActivity(deck, card, box, rnd = Math.random, { force = null
       const fit = w => (first && !ARTICLE.test(first.answer) ? w.replace(ARTICLE, '') : w).trim();
       // Un mot piège écrit pour la fiche n'est gardé que s'il commence comme la réponse : sinon l'élision ou « a / an » le trahit.
       const own = first ? [...new Set((card.distractors || []).map(fit))].filter(w => w && w.toLowerCase() !== first.answer.toLowerCase() && w.trim().split(/\s+/).length === first.answer.trim().split(/\s+/).length && (!tightGap(first, deck.lang) || startOf(w, deck.lang) === startOf(first.answer, deck.lang))).slice(0, lures) : [];
-      const c = own.length ? first : cl; if (!c) return null;
+      // « Adjectif ou nom + préposition », expression : aucun choix, même avec des mots pièges écrits pour la fiche. Verbe prépositionnel :
+      // un trou qui ne prend que le verbe laisse la préposition dans la phrase, et elle désigne la réponse (« Il ___ des soldes. »).
+      const c = own.length ? first : cl; if (!c || !choosable(kindOf(card, deck.lang)) || !whole(c)) return null;
       const answer = lowerFirst(c.answer, card.word), mine = shuffle(own, rnd).map(text => ({ text }));
       const rest = distractors(deck, card, lures, rnd, d => (d.id === card.id ? answer : formFor(answer, d)), prefer, { form: true, strict: tightGap(c, deck.lang), gender: kindOf(card, deck.lang) === 'nom' && genderGap(c, deck.lang), number: kindOf(card, deck.lang) === 'nom', mixed, sense: mean }).filter(d => !own.includes(d.text));
       return choice(answer, [...mine, ...rest].slice(0, lures), { cloze: c });

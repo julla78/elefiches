@@ -65,10 +65,15 @@ export const isVerb = kind => VERBS.has(kind);
 const HOLDERS = new Set([...VERBS, 'mot + préposition']);
 export const takesHolder = kind => HOLDERS.has(kind);
 
-// Catégories sans question à choix. « Adjectif ou nom + préposition » réunit deux natures : proposer ensemble
-// « afraid of » et « a reason for » laisserait la grammaire de la phrase donner la réponse. L'étudiant écrit.
-// Une fiche sans catégorie (« autre ») n'a pas non plus de question à choix.
-const WRITTEN_ONLY = new Set(['autre', 'mot + préposition']);
+// Catégories sans question à choix : l'étudiant écrit toujours.
+// - « Adjectif ou nom + préposition » réunit deux natures : proposer ensemble « afraid of » et « a reason for » laisserait
+//   la grammaire de la phrase donner la réponse.
+// - « Collocations / idioms / expressions » réunit des groupes verbaux (« to make a mistake »), nominaux (« a piece of
+//   cake ») et d'autres (« once in a blue moon », « du coup ») : la forme du groupe, ou celle de sa définition, désignerait
+//   la réponse, et rien de ce qui est écrit sur la fiche ne permet de lire cette forme sans se tromper (« to some extent »
+//   n'est pas un verbe, « the other day » n'est pas un nom). Décision du 29 novembre 2026, après essais : elles s'écrivent.
+// - Une fiche sans catégorie (« autre ») n'a pas non plus de question à choix.
+const WRITTEN_ONLY = new Set(['autre', 'mot + préposition', 'expression']);
 export const choosable = kind => !WRITTEN_ONLY.has(kind);
 
 // Catégories dont l'image peut montrer le sens littéral (« tomber dans les pommes » dessiné comme une chute dans des
