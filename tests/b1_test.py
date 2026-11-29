@@ -3,16 +3,18 @@
 #   1. Un ancien paquet (catégories écrites à l'ancienne) est relu et reclassé sans rien perdre.
 #   2. Éditeur de fiche : trois blocs, dix-sept choix, chacun avec son exemple ; le nom « prepositional & phrasal verbs »
 #      dans un paquet d'anglais ; la case « Cette image montre le sens littéral », seulement pour une expression ou un
-#      proverbe, et qui se garde.
+#      proverbe, seulement s'il y a une image, et qui se garde ; la ligne d'exemple sous le champ, pour la catégorie choisie.
 #   3. « Adjectif ou nom + préposition » : jamais de question à choix à l'écran, l'étudiant écrit.
-#   4. « Collocations / idioms / expressions » : toujours écrites, jamais de question à choix.
+#   4. « Collocations / idioms / expressions » : toujours écrites, jamais de question à choix ; au premier rattrapage,
+#      l'aide donne l'initiale de chaque mot et la réussite est comptée comme aidée.
 #   5. Mode essai : toucher un jour ou l'heure du rappel ne change pas les vrais réglages.
-import sys, re, os, tempfile
+import sys, re, os, tempfile, struct, zlib, shutil, atexit
 from playwright.sync_api import sync_playwright
 
 url, out = sys.argv[1], sys.argv[2]
 teacher = url.replace('index.html', 'enseignant.html') + '#accueil'
 S = 'window.__elefiches.state'
+TMP = tempfile.mkdtemp(); atexit.register(shutil.rmtree, TMP, True)      # fichiers d'essai (tableur, image) : supprimés à la fin
 def until(page, expr, ms=8000):      # attente par relectures : la politique de sécurité du site interdit l'évaluation de texte dans la page
     for _ in range(ms // 100):
         if page.evaluate(expr): return
@@ -41,13 +43,23 @@ FORCE = """async ([word, force, box]) => {
   const a = m.buildActivity(d, card, box, Math.random, { force });
   const st = window.__elefiches.step; st.card = card; st.activity = a; st.intro = false; S.local = null; S.feedback = null; window.__elefiches.rerender();
   return { type: a.type, options: a.options || null }; }"""
+# Premier rattrapage d'une expression : la même question écrite, avec les initiales.
+RETRY = """async ([word, force]) => {
+  const m = await import('./js/session.js'), S = window.__elefiches.state, d = S.session.deck, card = d.cards.find(c => c.word === word);
+  const a = m.buildActivity(d, card, 3, Math.random, { force, gate: true, initials: true });
+  const st = window.__elefiches.step; st.card = card; st.activity = a; st.intro = false; st.item = { id: card.id, kind: 'quiz', retry: true, tries: 1, force, gate: true, initials: true }; S.local = null; S.feedback = null; window.__elefiches.rerender();
+  return { type: a.type, hint: a.hint, aided: a.aided === true }; }"""
+def png(path, rgb=(200, 170, 120), n=48):      # une petite image unie, pour l'encart « Image »
+    row = b'\x00' + bytes(rgb) * n; raw = zlib.compress(row * n)
+    chunk = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+    open(path, 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', n, n, 8, 2, 0, 0, 0)) + chunk(b'IDAT', raw) + chunk(b'IEND', b''))
 
 with sync_playwright() as p:
     b = p.chromium.launch(); c = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, locale='fr-FR'); page = c.new_page()
     errs = []; page.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None); page.on('pageerror', lambda e: errs.append(str(e)))
 
     # ---- 1. Un ancien paquet est relu et reclassé.
-    path = os.path.join(tempfile.mkdtemp(), 'old.csv'); open(path, 'w', encoding='utf-8').write(CSV)
+    path = os.path.join(TMP, 'old.csv'); open(path, 'w', encoding='utf-8').write(CSV)
     page.goto(teacher); page.wait_for_selector('.deck'); page.click('[data-action=teacher]'); page.wait_for_selector('form[data-submit=import]')
     page.evaluate("document.querySelectorAll('form[data-submit=import] details').forEach(d => { d.open = true; })")
     page.fill('form[data-submit=import] input[name=name]', 'Ancien paquet'); page.set_input_files('input[name=files]', path)
@@ -73,14 +85,30 @@ with sync_playwright() as p:
     assert [flat(x) for x in sel.locator('optgroup').evaluate_all("els => els.map(e => e.label)")] == ['Un mot', 'Verbes et auxiliaires', 'Plusieurs mots']
     labels = [flat(x) for x in sel.locator('optgroup option').all_inner_texts()]
     assert len(labels) == 17 and all(x.endswith(')') and ' (' in x for x in labels), labels
-    assert 'Prepositional & phrasal verbs (to look after someone, to turn something on)' in labels and 'Collocations / idioms / expressions (heavy rain, a piece of cake)' in labels and 'Phrase toute faite (Nice to meet you.)' in labels and 'Nom (a deadline, a shout-out)' in labels and 'Auxiliaire modal (can: I can swim)' in labels, labels
+    assert 'Prepositional & phrasal verbs (to look after someone, to turn something on)' in labels and 'Collocations / idioms / expressions (heavy rain, a piece of cake)' in labels and 'Phrase toute faite (Nice to meet you.)' in labels and 'Nom (a boat, a deadline, left luggage)' in labels and 'Auxiliaire modal (can: I can swim)' in labels, labels
     assert not page.locator('[data-literal]').is_visible(), 'un verbe : pas de case « sens littéral »'
+    line = page.locator('[data-kindline]')
+    assert flat(line.inner_text()) == 'Par exemple : to look after someone, to turn something on', line.inner_text()
+    sel.select_option('nom'); assert flat(line.inner_text()) == 'Par exemple : a boat, a deadline, left luggage'
+    sel.select_option(''); assert not line.is_visible(), 'aucune catégorie choisie : pas de ligne'
+    sel.select_option('mot + préposition'); assert flat(line.inner_text()) == 'Par exemple : afraid of something L\'étudiant écrit toujours.', line.inner_text()
+    sel.select_option('verbe prépositionnel')
     page.evaluate("(() => { const s = document.querySelector('select[name=pos]'); s.size = 21; s.style.height = 'auto'; })()")      # la liste dépliée, pour la capture seulement
     page.locator('select[name=pos]').screenshot(path=f'{out}/b1-2-liste-anglais-telephone.png')
     page.evaluate("(() => { const s = document.querySelector('select[name=pos]'); s.size = 0; s.style.height = ''; })()")
     page.click('form[data-submit=card] .link[data-action=edit]'); page.wait_for_selector('.cardlist')
     cid = open_card('A piece of cake')
-    lit = page.locator('[data-literal]'); assert page.input_value('select[name=pos]') == 'expression' and lit.is_visible() and not lit.locator('input').is_checked()
+    lit = page.locator('[data-literal]'); assert page.input_value('select[name=pos]') == 'expression' and not lit.is_visible(), 'une expression sans image : pas de case'
+    assert flat(page.locator('[data-kindline]').inner_text()) == 'Par exemple : heavy rain, a piece of cake L\'étudiant écrit toujours.', page.locator('[data-kindline]').inner_text()
+    def field_shot(name):      # le champ « Catégorie », sa ligne d'exemple et la phrase d'aide, dans la largeur de l'écran
+        a = page.locator('form[data-submit=card] label', has=page.locator('select[name=pos]')).bounding_box(); z = page.locator('[data-kindline] + .sethint').bounding_box()
+        top = page.evaluate('window.scrollY')      # les boîtes sont données par rapport à la fenêtre, le cadrage par rapport à la page
+        page.screenshot(path=f'{out}/{name}', full_page=True, clip={'x': 0, 'y': top + a['y'] - 12, 'width': page.viewport_size['width'], 'height': z['y'] + z['height'] - a['y'] + 24})
+    field_shot('b1-2-champ-categorie-telephone.png')
+    img = os.path.join(TMP, 'gateau.png'); png(img); page.set_input_files('input[data-file=image]', img)
+    until(page, "!document.querySelector('[data-preview=image]').hidden"); assert lit.is_visible() and not lit.locator('input').is_checked(), 'avec une image : la case apparaît'
+    page.click('form[data-submit=card] [data-action=clear][data-key=image]'); assert not lit.is_visible(), 'image retirée : la case disparaît'
+    page.set_input_files('input[data-file=image]', img); until(page, "!document.querySelector('[data-preview=image]').hidden"); assert lit.is_visible()
     assert flat(lit.locator('label').inner_text()) == 'Cette image montre le sens littéral'
     sel.select_option('nom'); assert not lit.is_visible(), 'la case suit la catégorie'
     sel.select_option('proverbe'); assert lit.is_visible()
@@ -88,6 +116,7 @@ with sync_playwright() as p:
     page.locator('form[data-submit=card] fieldset', has=page.locator('[data-literal]')).screenshot(path=f'{out}/b1-2-case-image-litterale.png')
     page.set_viewport_size({'width': 1280, 'height': 900}); page.wait_for_timeout(150)      # les mêmes, sur un écran d'ordinateur
     page.locator('form[data-submit=card] fieldset', has=page.locator('[data-literal]')).screenshot(path=f'{out}/b1-6-case-image-ordinateur.png')
+    field_shot('b1-6-champ-categorie-ordinateur.png')
     page.evaluate("(() => { const s = document.querySelector('select[name=pos]'); s.size = 21; s.style.height = 'auto'; })()")
     page.locator('select[name=pos]').screenshot(path=f'{out}/b1-6-liste-anglais-ordinateur.png')
     page.evaluate("(() => { const s = document.querySelector('select[name=pos]'); s.size = 0; s.style.height = ''; })()")
@@ -127,6 +156,15 @@ with sync_playwright() as p:
                 got = page.evaluate(FORCE, [word, force, box])
                 assert got['options'] is None and page.locator('#app .options').count() == 0 and page.locator('#app form.typed, #app .bank').count() >= 1, (word, force, box, got)
     page.evaluate(FORCE, ['To make a mistake', 'qcm-rev', 2]); page.screenshot(path=f'{out}/b1-4-expression-ecrite.png')
+    # Premier rattrapage : l'initiale de chaque mot, aucune longueur ; la réussite est comptée comme aidée, sans question « Comment c'était ? ».
+    got = page.evaluate(RETRY, ['To make a mistake', 'type'])
+    assert got == {'type': 'type', 'hint': 't… m… a… m…', 'aided': True}, got
+    assert flat(page.inner_text('.helpline .letters')) == 't… m… a… m…'
+    page.screenshot(path=f'{out}/b1-4-rattrapage-initiales.png')
+    page.fill('form.typed input[name=answer]', 'to make a mistake'); page.click('form.typed button.primary')
+    until(page, f"!!{S}.feedback")
+    fb = page.evaluate(f"({{ ok: {S}.feedback.ok, ask: !!{S}.feedback.ask, assisted: !!{S}.feedback.assisted }})")
+    assert fb == {'ok': True, 'ask': False, 'assisted': True}, fb
 
     # ---- 5. Mode essai : les vrais rappels ne changent pas.
     page.goto('about:blank'); page.goto(teacher); page.wait_for_selector('.deck'); page.click('[data-action=teacher]'); page.wait_for_selector('.sbcard')

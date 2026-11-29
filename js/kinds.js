@@ -93,16 +93,19 @@ export function alsoOf(c) {
 }
 
 // Un exemple par catégorie, dans la langue du paquet : montré à l'enseignant entre parenthèses dans la liste des
-// catégories, et dans « Classer les mots ».
+// catégories, sur une ligne sous le champ pour la catégorie choisie, et dans « Classer les mots ». Le nom a trois
+// exemples, du plus simple au nom en plusieurs mots (« a boat, a deadline, left luggage » : exemples donnés le 29 novembre 2026
+// pour l'anglais ; le français et l'espagnol suivent le même patron).
 export const KIND_EXAMPLES = {
-  fr: { nom: 'un loyer, une salle de bains', verbe: 'déménager', adjectif: 'cher / chère', adverbe: 'souvent', 'préposition': 'chez', 'déterminant': 'chaque', pronom: 'personne', conjonction: 'parce que', nombre: 'quinze', interjection: 'aïe !',
+  fr: { nom: 'un bateau, un loyer, une salle de bains', verbe: 'déménager', adjectif: 'cher / chère', adverbe: 'souvent', 'préposition': 'chez', 'déterminant': 'chaque', pronom: 'personne', conjonction: 'parce que', nombre: 'quinze', interjection: 'aïe !',
     auxiliaire: 'avoir : j’ai mangé', 'verbe pronominal': 'se souvenir de quelque chose', 'verbe prépositionnel': 'penser à quelqu’un',
     'mot + préposition': 'fier de quelque chose', expression: 'poser une question, tomber dans les pommes', formule: 'À tes souhaits !', proverbe: 'Mieux vaut tard que jamais.' },
-  en: { nom: 'a deadline, a shout-out', verbe: 'to move', adjectif: 'cheap', adverbe: 'often', 'préposition': 'during', 'déterminant': 'every', pronom: 'nobody', conjonction: 'because', nombre: 'fifteen', interjection: 'ouch!',
+  en: { nom: 'a boat, a deadline, left luggage', verbe: 'to move', adjectif: 'cheap', adverbe: 'often', 'préposition': 'during', 'déterminant': 'every', pronom: 'nobody', conjonction: 'because', nombre: 'fifteen', interjection: 'ouch!',
     auxiliaire: 'have: I have eaten', modal: 'can: I can swim', 'verbe prépositionnel': 'to look after someone, to turn something on',
     'mot + préposition': 'afraid of something', expression: 'heavy rain, a piece of cake', formule: 'Nice to meet you.', proverbe: 'Better late than never.' },
-  es: { nom: 'una cita, un cuarto de baño', verbe: 'madrugar', adjectif: 'caro / cara', adverbe: 'siempre', 'préposition': 'desde', 'déterminant': 'cada', pronom: 'nadie', conjonction: 'porque', nombre: 'quince', interjection: '¡ay!',
+  es: { nom: 'un barco, una cita, un cuarto de baño', verbe: 'madrugar', adjectif: 'caro / cara', adverbe: 'siempre', 'préposition': 'desde', 'déterminant': 'cada', pronom: 'nadie', conjonction: 'porque', nombre: 'quince', interjection: '¡ay!',
     auxiliaire: 'haber: he comido', 'verbe pronominal': 'arrepentirse de algo', 'verbe prépositionnel': 'soñar con algo',
     'mot + préposition': 'apto para algo', expression: 'cometer un error, estar en las nubes', formule: '¡Que aproveche!', proverbe: 'A quien madruga, Dios le ayuda.' },
 };
-export const kindExample = (kind, lang) => (KIND_EXAMPLES[two(lang)] || {})[kind] || '';
+// La catégorie peut venir d'un paquet (« constructor », « __proto__ ») : seules les clés propres de la table sont lues.
+export const kindExample = (kind, lang) => { const ex = Object.hasOwn(KIND_EXAMPLES, two(lang)) ? KIND_EXAMPLES[two(lang)] : null; return ex && typeof kind === 'string' && Object.hasOwn(ex, kind) ? ex[kind] : ''; };

@@ -1,6 +1,6 @@
 // Éléfiches — lecture des paquets de fiches (CSV) et modèle de données.
 import { norm, noAcc, heads, clozes, unmark, unheld } from './match.js';
-import { kindOf, takesHolder, kindAllowed } from './kinds.js';
+import { kindOf, takesHolder, kindAllowed, choosable } from './kinds.js';
 import { LIMITS } from './levels.js';
 
 export function hash(s) {
@@ -453,7 +453,8 @@ export function audit(deck) {
   add('auDoubt', deck.cards.filter(c => c.doubt), true, deck.cards.filter(c => c.doubt).map(c => `${c.word} : ${c.doubt}`));
   add('auFewExamples', deck.cards.filter(c => c.examples.length === 1), false);      // une seule phrase : rien à faire varier
   add('auNoSituation', deck.cards.filter(c => !c.situation), false);
-  add('auNoTraps', deck.cards.filter(c => !(c.distractors || []).length), false);
+  // Une fiche toujours écrite (expression, mot + préposition) n'a pas besoin de mots pièges : pas de conseil sans action possible.
+  add('auNoTraps', deck.cards.filter(c => !(c.distractors || []).length && !(c.pos && !choosable(kindOf(c)))), false);
   return out;
 }
 

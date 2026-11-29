@@ -97,7 +97,7 @@ with sync_playwright() as p:
     assert len(names) == 17 and 'Prepositional & phrasal verbs' in names and 'Collocations / idioms / expressions' in names and 'Phrase toute faite' in names and 'Auxiliaire modal' in names and 'Verbe pronominal' not in names and 'Verbe à particule' not in names, names
     assert [flat(x) for x in help_.locator('h3').all_inner_texts()] == ['Un mot', 'Verbes et auxiliaires', 'Plusieurs mots']
     exs = [flat(x) for x in help_.locator('dd.ex').all_inner_texts()]
-    assert 'to look after someone, to turn something on' in exs and 'Better late than never.' in exs and 'a deadline, a shout-out' in exs and len(exs) == 17, exs
+    assert 'to look after someone, to turn something on' in exs and 'Better late than never.' in exs and 'a boat, a deadline, left luggage' in exs and len(exs) == 17, exs
     assert help_.locator('dd.ex').first.get_attribute('lang') == 'en'
     page.screenshot(path=f'{out}/c1-4-classer-aide.png', full_page=True)
     assert page.input_value('select[data-sortkind]') == '', 'aucune catégorie choisie par défaut'

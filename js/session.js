@@ -269,8 +269,13 @@ export function neutral(parts, lang, known = new Set()) {
 const lowerWords = deck => (deck._lower ??= new Set(deck.cards.flatMap(c => [...c.examples.flatMap(e => e.split(/\s+/).slice(1)), ...c.word.split(/\s+/), ...(c.definition || '').split(/\s+/).slice(1)]).map(w => w.replace(/[^\p{L}'’-]/gu, '')).filter(w => w && w === w.toLowerCase())));
 
 // Aide à l'écriture : la première lettre, avec ou sans la longueur du mot. Jamais plus : on n'épelle pas à la place de l'étudiant.
+// 'initials' (premier rattrapage d'une expression de plusieurs mots, décision du 29 novembre 2026) : l'initiale de chaque
+// mot, donc aussi le nombre de mots, sans aucune longueur (« t… d… l… p… » pour « tomber dans les pommes »).
+const initial = w => (/^[^\p{L}\p{N}]*[\p{L}\p{N}]/u.exec(w) || [[...w][0] || ''])[0];
+export const wordCount = answer => String(answer || '').trim().split(/\s+/).filter(Boolean).length;
 export function hintOf(answer, mode) {
   if (!mode || !answer) return '';
+  if (mode === 'initials') return answer.trim().split(/\s+/).map(w => initial(w) + '…').join(' ');
   if (mode === 'first') return answer[0] + '…';
   return answer.split(' ').map((w, i) => (i ? '_' : w[0]) + ' _'.repeat(Math.max(0, [...w].length - 1))).join('   ');
 }
@@ -351,6 +356,10 @@ function ladder(deck, card, box, { audio = false, alt = false } = {}) {
   if (box === 4) return [...(audio && alt && !needsContext ? ['speak'] : []), 'order', 'cloze-type', 'type', 'cloze-choice', 'qcm-rev'];
   return ['number', ...(alt && !needsContext ? ['sentence'] : []), 'situation-type', 'type', 'cloze-type', 'cloze-choice', 'qcm-rev'];
 }
+// Catégories dont une réponse écrite de plusieurs mots reçoit, après un échec, les initiales au PREMIER rattrapage
+// seulement (le second reste sans aide). Écrire d'emblée une expression entière est une marche haute : c'est la première
+// marche de l'aide graduée prévue pour les unités longues. Avis d'experts, à mesurer aux essais : aucune étude lue.
+const INITIALS_FOR = new Set(['expression']);
 const hashInt = id => [...String(id)].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7);
 // Formes où l'étudiant se juge lui-même en comparant avec un modèle.
 export const SELF = ['speak', 'sentence', 'recall'];
@@ -370,7 +379,9 @@ export function exampleOrder(card, box, turn = 0) {
 // opts.force : forme imposée (rattrapage, phrase « bonus » du jour, défi, aperçu). opts.contrast : {text, id} de la
 // mauvaise réponse donnée juste avant ; le rattrapage oppose alors la bonne réponse à cette erreur précise.
 // opts.help : aide maximale à l'écriture (rattrapage). opts.gate : impose le rappel de tête (aperçu des exercices).
-export function buildActivity(deck, card, box, rnd = Math.random, { force = null, prefer = [], contrast = null, help = false, gate = false, audio = false, vary = false, turn = 0, mixed = false } = {}) {
+// opts.initials : premier rattrapage d'une expression de plusieurs mots ; l'aide donne l'initiale de chaque mot, et la
+// réussite est alors comptée comme aidée (activity.aided).
+export function buildActivity(deck, card, box, rnd = Math.random, { force = null, prefer = [], contrast = null, help = false, gate = false, initials = false, audio = false, vary = false, turn = 0, mixed = false } = {}) {
   const mean = c => meaning(c, deck.help), L = spec(deck), lures = L.options - 1;
   const holds = takesHolder(kindOf(card, deck.lang));
   const typable = c => c && !c.multi && c.n <= 3 && !!visible(c.answer), discontinuous = /…|\.\.\./.test(card.word);
@@ -399,7 +410,9 @@ export function buildActivity(deck, card, box, rnd = Math.random, { force = null
     const pool = base ? [lemma(d)] : d.clozes.filter(x => !x.multi).map(x => lowerFirst(x.answer, d.word)).filter(f => f.toLowerCase() !== lemma(d).toLowerCase() && last(f) === last(answer));
     return caseLike(pool.find(f => f && count(f) === count(answer)) || null, answer);
   };
-  const hint = answer => hintOf(visible(answer), help ? 'pattern' : L.hint);      // les signes invisibles ne comptent pas dans l'indice
+  // Les signes invisibles ne comptent pas dans l'indice. Les initiales ne valent que pour une réponse de plusieurs mots.
+  const byInitials = answer => initials && wordCount(visible(answer)) > 1;
+  const hint = answer => hintOf(visible(answer), byInitials(answer) ? 'initials' : help ? 'pattern' : L.hint);
   // Une seule forme par question pour une fiche qui en a deux ; elle alterne d'une révision à l'autre.
   const forms = formsOf(card, deck.lang), fi = forms.length ? (hashInt(card.id) + box + turn) % forms.length : 0, form = forms[fi] || null;
   const one = d => { const f = d.id === card.id ? forms : formsOf(d, deck.lang); return f.length ? f[Math.min(fi, f.length - 1)].text : d.bare; };
@@ -492,11 +505,11 @@ export function buildActivity(deck, card, box, rnd = Math.random, { force = null
     if (!a) continue;
     // gated : l'étudiant cherche d'abord la réponse de tête, les choix n'apparaissent qu'ensuite.
     const gated = !!a.options && type !== 'qcm' && type !== 'situation' && type !== 'listen' && (gate || (!contrast && box >= 2 && !force));
-    return { type, cardId: card.id, gated, rank, ...a };
+    return { type, cardId: card.id, gated, rank, ...a, ...(a.accepted && byInitials(a.accepted[0]) ? { aided: true } : {}) };
   }
   // Aucune forme de l'échelle n'est possible en respectant la règle des catégories (fiche seule de sa catégorie) :
   // plutôt que de mêler les catégories, on demande d'écrire le mot (phrase à trou, sinon le mot d'après son sens).
-  if (!mixed) for (const type of ['cloze-type', 'type']) { const a = make[type]?.(); if (a) return { type, cardId: card.id, gated: false, rank, ...a }; }
+  if (!mixed) for (const type of ['cloze-type', 'type']) { const a = make[type]?.(); if (a) return { type, cardId: card.id, gated: false, rank, ...a, ...(a.accepted && byInitials(a.accepted[0]) ? { aided: true } : {}) }; }
   // Dernier recours, quand rien ne peut être choisi ni écrit (fiche seule de sa catégorie, sans phrase, mot en deux parties) :
   // un rappel de tête. L'étudiant retrouve le mot d'après son sens, le découvre, puis se juge. Aucune catégorie n'est mêlée
   // et aucune fiche ne reste sans exercice.
@@ -602,7 +615,7 @@ export class Session {
     }
     // Si l'étudiant a dit qu'il ne pouvait pas écouter, une forme d'écoute imposée (rattrapage) redevient une forme écrite.
     const force = !this.audio && ['listen', 'listen-type', 'speak'].includes(item.force) ? null : item.force;
-    return { item, card, activity: buildActivity(this.deck, card, boxOf(this.progress[card.id]) || 1, this.rnd, { force, prefer: this.today, contrast: item.contrast, help: item.help, gate: item.gate, audio: this.audio, vary: true, turn: this.progress[card.id]?.fsrs?.reps || 0 }) };
+    return { item, card, activity: buildActivity(this.deck, card, boxOf(this.progress[card.id]) || 1, this.rnd, { force, prefer: this.today, contrast: item.contrast, help: item.help, gate: item.gate, initials: item.initials, audio: this.audio, vary: true, turn: this.progress[card.id]?.fsrs?.reps || 0 }) };
   }
 
   // Enregistre une réponse. Seule la première réponse du jour compte pour FSRS ; les rattrapages non.
@@ -648,7 +661,7 @@ export class Session {
       const contrast = info.chosen ? { text: info.chosen, id: activity.from?.[info.chosen] } : item.contrast;
       // Premier rattrapage RETRY_GAP mots plus loin, second en fin de séance : un rappel un peu éloigné demande plus d'effort et tient mieux
       // (Karpicke et Roediger 2007, exp. 3 ; Pyc et Rawson 2009 : études hors rattrapage d'erreur, transposées).
-      this.queue.splice(tries === 1 ? Math.min(this.queue.length, RETRY_GAP) : this.queue.length, 0, { id: card.id, kind: 'quiz', retry: true, tries, bonus: item.bonus, force: item.force || activity.type, contrast, gate: true });      // de tête : aucune aide ajoutée ; les choix n'arrivent qu'après la recherche
+      this.queue.splice(tries === 1 ? Math.min(this.queue.length, RETRY_GAP) : this.queue.length, 0, { id: card.id, kind: 'quiz', retry: true, tries, bonus: item.bonus, force: item.force || activity.type, contrast, gate: true, ...(tries === 1 && INITIALS_FOR.has(kindOf(card)) && activity.accepted && !activity.options ? { initials: true } : {}) });      // de tête : les choix n'arrivent qu'après la recherche ; aucune aide ajoutée, sauf les initiales d'une expression au premier rattrapage
     }
     return P[card.id];
   }

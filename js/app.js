@@ -4,7 +4,7 @@ import { deckFromCSV, deckFromJSON, deckFromAnki, mergeDecks, audit, REGISTERS, 
 import { summary, boxOf, dueInDays, isNew, isDue, stageOf, HERD_BOX, shiftProgress, nextDueIn } from './scheduler.js';
 import { Session, Challenge, Tour, Placement, meaning, gloss, pickNew, judge, roomFor, buildActivity, ANCHOR_BOX, SELF, kindOf, suggestKind, genderOf, needsGender, GENDERED_LANGS } from './session.js';
 import { clozeParts, norm, noAcc, noArt, diffParts, remark, spoken, slug } from './match.js';
-import { KINDS, kindsFor, alsoOf, withAlso, dualOf, kindExample, kindVariant, canBeLiteral } from './kinds.js';
+import { KINDS, kindsFor, alsoOf, withAlso, dualOf, kindExample, kindVariant, canBeLiteral, choosable } from './kinds.js';
 import { unzip, typeOf } from './zip.js';
 import { buildPrompts, GRIDS, gridOf } from './prompts.js';
 import { openSqlite } from './sqlite.js';
@@ -813,6 +813,11 @@ const kindOptions = (lang, current, first) => {
   return `<option value="">${first}</option>${groups.map(([g, ks]) => `<optgroup label="${esc(t('posGroup_' + g))}">${ks.map(k => `<option value="${esc(k)}"${current === k ? ' selected' : ''}>${kindLabel(k, lang)}</option>`).join('')}</optgroup>`).join('')}${current && !known ? `<option value="${esc(current)}" selected>${cap(kindName(current, lang))}</option>` : ''}`;
 };
 // « Les catégories, avec un exemple » : une ligne par catégorie, l'exemple dans la langue du paquet.
+// Ligne sous le champ « Catégorie » : l'exemple de la catégorie choisie, redit là où l'enseignant regarde après son choix ;
+// et, pour une catégorie qui n'a jamais de question à choix, ce que ce choix change pour l'étudiant.
+const kindLine = (k, lang) => { const ex = k && k !== 'autre' ? kindExample(k, lang) : ''; return ex ? `${t('kindEx')} <span lang="${esc(String(lang || '').slice(0, 2))}">${esc(ex)}</span>${choosable(k) ? '' : `<br>${t('kindWritten')}`}` : ''; };
+// La case « Cette image montre le sens littéral » n'a de sens que s'il y a une image, et pour une expression ou un proverbe.
+function syncLiteral(form) { const lit = form?.querySelector('[data-literal]'); if (lit) lit.hidden = !(S.draft?.image && canBeLiteral(kindOf({ pos: form.pos?.value }))); }
 const kindHelp = lang => `<details class="more kindhelp"><summary>${t('kindHelp')}</summary><p class="sethint">${t('kindHelpNote')}</p>${kindsFor(lang).map(([g, ks]) => `<h3>${t('posGroup_' + g)}</h3>
   <dl class="kinds">${ks.map(k => `<dt${kindVariant(k, lang) !== k ? ` lang="${esc(String(lang).slice(0, 2))}"` : ''}>${cap(kindName(k, lang))}</dt>${Object.hasOwn(STR.fr, 'posDef_' + kindVariant(k, lang)) ? `<dd>${t('posDef_' + kindVariant(k, lang))}</dd>` : Object.hasOwn(STR.fr, 'posDef_' + k) ? `<dd>${t('posDef_' + k)}</dd>` : ''}${kindExample(k, lang) ? `<dd class="ex" lang="${esc(lang)}">${esc(kindExample(k, lang))}</dd>` : ''}`).join('')}</dl>`).join('')}</details>`;
 // Ce qu'il reste à compléter à la main dans un paquet : fiches sans catégorie, noms sans genre (français, espagnol).
@@ -1199,6 +1204,7 @@ function cardView() {
       <div class="two">${field('theme', t('fTheme'), c.theme)}<label>${t('fReg')} <select name="register">${['', ...REGISTERS, ...(c.register && !REGISTERS.includes(c.register) ? [c.register] : [])].map(r => `<option value="${esc(r)}" ${(c.register || '') === r ? 'selected' : ''}>${r ? regName(r) : t('regNone')}</option>`).join('')}</select></label></div>
       <div class="two">${field('family', t('fFam'), c.family)}${field('ipa', t('fIpa'), c.ipa)}</div>
       <label>${t('fPos')} <select name="pos" data-pos>${kindOptions(d.lang, c.pos ? kindOf(c) : '', t('posAuto', isNew ? '…' : guessed))}</select></label>
+      <p class="sethint kindline" data-kindline${c.pos && kindLine(kindOf(c), d.lang) ? '' : ' hidden'}>${c.pos ? kindLine(kindOf(c), d.lang) : ''}</p>
       <p class="sethint">${t('fPosHint')}</p>
       <label class="pick" data-also${c.pos && dualOf(kindOf(c)) ? '' : ' hidden'}><input type="checkbox" name="also"${alsoOf(c) ? ' checked' : ''}> <span>${t(c.pos && dualOf(kindOf(c)) === 'verbe' ? 'fAlsoVerb' : 'fAlsoAux')}</span></label>
       ${GENDERED_LANGS.includes(d.lang) ? `<label>${t('fGender')} <select name="gender">${[['', art ? t('genArt', t('gen_' + art)) : t('genNone')], ['m', t('gen_m')], ['f', t('gen_f')], ['mf', t('gen_mf')]].map(([v, label]) => opt(v, c.gender || '', label)).join('')}</select></label>
@@ -1207,7 +1213,7 @@ function cardView() {
       <fieldset><legend>${t('fImg')}</legend>
         <img class="illus" data-preview="image" src="${esc(S.draft.image || '')}" alt="" ${S.draft.image ? '' : 'hidden'}>
         <input type="file" data-file="image" accept="image/*" aria-label="${t('fImg')}">
-        <div data-literal${canBeLiteral(kindOf(c)) ? '' : ' hidden'}><label class="pick"><input type="checkbox" name="literal"${c.literal && canBeLiteral(kindOf(c)) ? ' checked' : ''}> <span>${t('fImgLiteral')}</span></label>
+        <div data-literal${S.draft.image && canBeLiteral(kindOf(c)) ? '' : ' hidden'}><label class="pick"><input type="checkbox" name="literal"${c.literal && canBeLiteral(kindOf(c)) ? ' checked' : ''}> <span>${t('fImgLiteral')}</span></label>
         <p class="sethint">${t('fImgLiteralHint')}</p></div>
         <button type="button" class="link" data-action="clear" data-key="image">${t('remove')}</button></fieldset>
       <fieldset><legend>${t('fAudio')}</legend>
@@ -1227,7 +1233,7 @@ async function saveCard(form) {
   if (!v('word') || !(v('definition') || Object.keys(translations).length)) { S.notice = { bad: true, text: t('errCard') }; return toast(t('errCard')); }
   const data = { word: v('word'), definition: v('definition') || undefined, translations, examples: v('examples').split(/\n+/).map(x => x.trim()).filter(Boolean),
     situation: v('situation') || undefined, distractors: v('distractors').split('|').map(x => x.trim()).filter(Boolean),
-    theme: v('theme') || undefined, register: v('register') || undefined, family: v('family') || undefined, ipa: v('ipa') || undefined, pos: withAlso(v('pos'), !!form.also?.checked) || undefined, gender: v('gender') || undefined, doubt: v('doubt') || undefined, literal: (!!form.literal?.checked && canBeLiteral(kindOf({ pos: v('pos') }))) || undefined,
+    theme: v('theme') || undefined, register: v('register') || undefined, family: v('family') || undefined, ipa: v('ipa') || undefined, pos: withAlso(v('pos'), !!form.also?.checked) || undefined, gender: v('gender') || undefined, doubt: v('doubt') || undefined, literal: (!!form.literal?.checked && !!safeUrl(S.draft.image) && canBeLiteral(kindOf({ pos: v('pos') }))) || undefined,
     image: safeUrl(S.draft.image) || undefined, audio: safeUrl(S.draft.audio) || undefined };
   d.demo = false;      // une fiche modifiée : ce n'est plus la démonstration d'origine, elle ne sera jamais remplacée
   const old = d.byId[S.cardId];
@@ -1298,6 +1304,7 @@ function showDraft() {
   const img = app.querySelector('[data-preview=image]'), au = app.querySelector('[data-preview=audio]');
   if (img) { img.hidden = !S.draft.image; img.src = S.draft.image || ''; }
   if (au) au.textContent = S.draft.audio ? '🔊 ✓' : '—';
+  syncLiteral(img?.closest('form'));
 }
 
 function download(name, text, bom = true) {
@@ -1831,8 +1838,9 @@ function submitTyped(value) {
   if (!L.again && S.stepAt && !S.session.challenge && !S.session.placement && a.type !== 'number') addWrite(S.measure, Date.now() - S.stepAt);
   if (r.retry) { S.local = { again: true, accent: r.accent, slip: r.slip, cap: r.cap, article: r.article, form: r.form, value }; sfx('steps'); return render(); }
   const extra = { typed: value, shown: a.cloze ? a.answer : S.step.card.word };
-  if (r.ok && (!L.again || formOnly)) return ask({ ok: true, note: r.note }, extra);
-  cheer(commit({ ok: !!r.ok, note: r.note, near: r.near }, { ...extra, assisted: !!L.again && !formOnly })); render();
+  // a.aided : l'aide a donné les initiales (premier rattrapage d'une expression) ; la réussite compte comme aidée.
+  if (r.ok && (!L.again || formOnly) && !a.aided) return ask({ ok: true, note: r.note }, extra);
+  cheer(commit({ ok: !!r.ok, note: r.note, near: r.near }, { ...extra, assisted: (!!L.again && !formOnly) || (!!r.ok && !!a.aided) })); render();
 }
 
 // Phrase à reconstruire : deux essais. Au second, ce qui était bien placé reste en place.
@@ -2068,7 +2076,7 @@ app.addEventListener('click', e => {
     const c = dk.byId[id]; S.editId = dk.id; S.cardId = id; S.draft = { image: c.image, audio: c.audio }; S.notice = null; S.view = 'card'; window.scrollTo?.(0, 0); render();
   }
   else if (action === 'card') { if (!TEACHER || !editing()) return; const c = Object.hasOwn(editing().byId, id) ? editing().byId[id] : undefined; S.cardId = id; S.draft = { image: c?.image, audio: c?.audio }; S.notice = null; S.view = 'card'; window.scrollTo?.(0, 0); render(); }
-  else if (action === 'clear') { S.draft[b.dataset.key] = undefined; const u = b.closest('form')[b.dataset.key + 'Url']; if (u) u.value = ''; showDraft(); }
+  else if (action === 'clear') { S.draft[b.dataset.key] = undefined; const f = b.closest('form'), u = f[b.dataset.key + 'Url']; if (u) u.value = ''; for (const i of f.querySelectorAll('input[type=file][data-file]')) if (i.dataset.file === b.dataset.key) i.value = ''; showDraft(); }      // le champ de fichier est vidé aussi : sans cela, rechoisir le même fichier ne ferait rien
   else if (action === 'test-audio') { const f = b.closest('form'); speak({ word: f.word.value, audio: safeUrl(S.draft.audio) }, editing().lang); }
   else if (action === 'del-card') {
     // La fiche n'est pas détruite : elle passe dans « Fiches supprimées », d'où l'enseignant peut la remettre. La
@@ -2247,8 +2255,9 @@ app.addEventListener('change', e => {
   if (e.target.dataset.pos !== undefined) {      // la case « aussi… » n'existe que pour un verbe, un auxiliaire ou un modal
     const box = e.target.form?.querySelector('[data-also]'), dual = dualOf(e.target.value);
     if (box) { box.hidden = !dual; box.querySelector('input').checked = false; if (dual) box.querySelector('span').textContent = t(dual === 'verbe' ? 'fAlsoVerb' : 'fAlsoAux'); }
-    const lit = e.target.form?.querySelector('[data-literal]'), can = canBeLiteral(kindOf({ pos: e.target.value }));      // la case de l'image littérale suit la catégorie
-    if (lit) lit.hidden = !can;      // la coche est gardée si l'on ne fait que traverser une autre catégorie ; l'enregistrement la retire pour un nom
+    syncLiteral(e.target.form);      // la case de l'image littérale suit la catégorie et l'image ; la coche est gardée si l'on ne fait que traverser une autre catégorie, l'enregistrement la retire pour un nom ou sans image
+    const line = e.target.form?.querySelector('[data-kindline]'), text = e.target.value ? kindLine(kindOf({ pos: e.target.value }), editing()?.lang) : '';
+    if (line) { line.innerHTML = text; line.hidden = !text; }      // kindLine ne rend que des textes de l'appli, échappés : une catégorie inconnue, venue d'un paquet, n'a pas d'exemple
     return;
   }
   if (e.target.dataset.grid) {                 // grille des planches : colonnes ou rangées
