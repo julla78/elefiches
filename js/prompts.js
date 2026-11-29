@@ -142,12 +142,24 @@ Puis ARRÊTE-TOI et attends ma réponse. Ne passe pas à l'étape 2 sans mon acc
   // Rythme : les jours conseillés et « mots déjà vus en classe » se règlent dans l'appli, par l'enseignant. Une IA qui les
   // inventerait donnerait un plan à des étudiants sans que personne l'ait décidé.
   const json = `Règles du JSON : guillemets droits doubles pour les clés et les valeurs ; à l'intérieur d'un texte, n'utilise jamais de guillemet droit (écris « » ou une apostrophe) ; pas de commentaire ; pas de virgule après la dernière fiche. N'ajoute aucun champ qui ne figure pas dans le modèle ci-dessus : en particulier rien sur le rythme de travail (nombre de jours, date, minutes par jour, mots déjà vus en classe). Ce rythme se règle dans l'application, par l'enseignant.`;
+  // Mots de lieu : seule exception à « n'illustre pas les mots grammaticaux ». Une position se voit sur un dessin,
+  // à condition que la scène ne change que par elle (même personnage, même repère d'une fiche à l'autre).
+  const PLACE = {
+    fr: { yes: '« sur », « sous », « entre », « à côté de », « au-dessus de »', no: '« de », « pour », « malgré », « pendant »', pair: '« sur » et « au-dessus de »' },
+    en: { yes: '« on », « under », « between », « next to », « above »', no: '« of », « for », « despite », « during »', pair: '« on » et « above »' },
+    es: { yes: '« sobre », « debajo de », « entre », « al lado de », « encima de »', no: '« de », « para », « a pesar de », « durante »', pair: '' },
+  }[lang] || { yes: '« sur », « sous », « entre », « à côté de »', no: '« de », « pour », « malgré »', pair: '« sur » et « au-dessus de »' };
+  const placeYes = ` Seule exception : un mot de lieu qui dit une position (${PLACE.yes}) a une image, une scène de position (voir IMAGES). Les autres mots grammaticaux (${PLACE.no}) n'en ont pas.`;
+  const placeScene = `\nMots de lieu (${PLACE.yes}) : dessine une scène de position, seule exception à « un seul dessin ». Deux éléments, pas plus : celui que l'on situe (un petit éléphant, par exemple), d'une couleur qui ressort, et son repère (une pierre, une boîte ; deux repères pour « entre »). Garde le MÊME personnage et le MÊME repère pour toutes ces fiches : seule la position change, pour que l'étudiant puisse comparer les images. La différence entre deux mots proches doit se voir sur le dessin${PLACE.pair ? ` : pour ${PLACE.pair}, le contact d'un côté, un espace net de l'autre` : ''}. Pour « devant » et « derrière », choisis un repère dont l'avant se reconnaît (une maison et sa porte). Ni flèche, ni texte. Si la position ne se montre pas sans ambiguïté dans cette langue, ne mets pas d'image.`;
+  // Le style des images est celui d'Éléfiches : il décrit les dessins du paquet de démonstration « Au café » (DEMO_IMAGES,
+  // dans deck.js) et l'éléphanteau de l'accueil. Décision du 29 novembre 2026 : le même style doux pour tous les paquets.
+  const imgStyle = `Style d'Éléfiches, identique pour toutes les images : dessin à plat, doux et simple. Formes pleines et arrondies, sans contour noir, sans dégradé, sans texture, sans relief. Un seul sujet, centré, posé sur une petite ombre ovale. Fond uni pastel aux coins arrondis (pêche clair, vert d'eau, bleu pâle ou lilas clair) ; l'ombre a la couleur du fond, en un peu plus foncé. Trois ou quatre couleurs par image : du blanc et des tons chauds et doux (beige, caramel, brun, vert sauge, rose poudré), jamais de couleur vive. Un animal ou une personne : formes rondes, petit œil noir, joue rose, air calme ; quand plusieurs personnes apparaissent dans le paquet, varie les âges, les couleurs de peau et les silhouettes. Rien de violent ni d'effrayant. N'imite le style d'aucune marque ni d'aucune application connue.`;
   const drawable = `si le mot désigne un objet, un lieu, une personne ou une action que l'on reconnaît sur un dessin sans légende`;
   // Au niveau débutant, l'image porte le sens : chaque fiche en a une.
   const imgFile = every ? `le nom du fichier image de la fiche, par exemple "images/loyer.png" (voir IMAGES). Au niveau ${level}, CHAQUE fiche a une image : pour un mot que l'on ne peut pas montrer directement, dessine une petite scène qui le montre sans ambiguïté.`
-    : `${drawable}, le nom de son fichier image, par exemple "images/loyer.png" (voir IMAGES). Sinon "". N'illustre pas les mots abstraits ou grammaticaux.`;
+    : `${drawable}, le nom de son fichier image, par exemple "images/loyer.png" (voir IMAGES). Sinon "". N'illustre pas les mots abstraits ou grammaticaux.${placeYes}`;
   const imgSheet = every ? `la case de son dessin : "P1-1", "P1-2"… jusqu'à "P1-${G.n}" (planche 1, cases 1 à ${G.n}), puis "P2-1"… Au niveau ${level}, CHAQUE fiche a une image : pour un mot que l'on ne peut pas montrer directement, prévois une petite scène qui le montre sans ambiguïté.`
-    : `${drawable}, écris "P1-1", "P1-2"… jusqu'à "P1-${G.n}" (planche 1, cases 1 à ${G.n}), puis "P2-1"… Sinon "". N'illustre pas les mots abstraits ou grammaticaux.`;
+    : `${drawable}, écris "P1-1", "P1-2"… jusqu'à "P1-${G.n}" (planche 1, cases 1 à ${G.n}), puis "P2-1"… Sinon "". N'illustre pas les mots abstraits ou grammaticaux.${placeYes}`;
   return {
     // Le chemin le plus simple : l'IA fabrique un seul fichier, avec les fiches et leurs images.
     file: `${head}
@@ -158,7 +170,7 @@ ${steps}
 ${rules}
 
 IMAGES
-Pour chaque fiche qui a une image, crée un fichier PNG carré de 512 pixels : un seul dessin, simple et centré, sur un fond uni clair, sans texte, sans lettre et sans chiffre, dans le même style pour tout le paquet. Le dessin montre le sens du mot lui-même, pas un objet vaguement lié. Nomme le fichier d'après le mot, en minuscules, sans accent ni espace : images/salle-de-bains.png.
+Pour chaque fiche qui a une image, crée un fichier PNG carré de 512 pixels : un seul dessin, sans texte, sans lettre et sans chiffre. ${imgStyle} Le dessin montre le sens du mot lui-même, pas un objet vaguement lié. Nomme le fichier d'après le mot, en minuscules, sans accent ni espace : images/salle-de-bains.png.${placeScene}
 
 RÉPONSE ATTENDUE
 Fabrique UN SEUL fichier ZIP, nommé d'après le thème et le niveau, qui contient :
@@ -182,12 +194,12 @@ RÉPONSE ATTENDUE (ÉTAPE 2)
 2. Le paquet, dans UN SEUL bloc de code, en JSON valide, une fiche par ligne, exactement sous cette forme :
 ${shape}
 ${json}
-3. Sous le bloc, la liste des planches d'images : pour chaque planche, les cases 1 à ${G.n} dans l'ordre, avec pour chacune le mot et la description du dessin en une dizaine de mots (ce que l'on voit, sans texte).
+3. Sous le bloc, la liste des planches d'images : pour chaque planche, les cases 1 à ${G.n} dans l'ordre, avec pour chacune le mot et la description du dessin en une dizaine de mots (ce que l'on voit, sans texte).${placeScene}
 N'ajoute rien d'autre. Si ta réponse risque d'être coupée, arrête-toi à la fin d'une fiche, ferme le JSON, et propose de donner la suite dans un second bloc de même forme.`,
     sheet: `Dessine la planche 1 de la liste ci-dessus, en UNE SEULE image carrée.
 Grille : ${G.cols} colonnes et ${G.rows} rangées, soit ${G.n} cases de même taille, alignées, séparées par de fines marges blanches. La case 1 est en haut à gauche ; on lit de gauche à droite, puis de haut en bas ; la case ${G.n} est en bas à droite.
-Dans chaque case : un seul dessin, centré, qui ne touche pas les bords de sa case.
-Style, identique pour toutes les cases : illustration plate, contours simples, couleurs douces, fond uni clair.
+Dans chaque case : un seul dessin, centré, qui ne touche pas les bords de sa case (pour un mot de lieu, la scène de position décrite dans la liste : le même personnage et le même repère d'une case à l'autre).
+${imgStyle}
 Interdits : texte, lettres, chiffres, numéros de case, légendes, cadres, logos.
 Laisse blanches les cases qui n'ont pas de dessin.`,
     next: `Dessine maintenant la planche 2, avec exactement la même grille et le même style.`,
