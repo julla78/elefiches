@@ -651,9 +651,10 @@ function planView() {
       <button class="${o.pace === 'mid' ? 'primary' : 'secondary'}" data-action="pace" data-pace="${o.pace}">${t('plPick', t('pace_' + o.pace))}</button></article>`;
   // « Quand feras-tu ta séance ? » : décider à l'avance du moment aide à tenir un but (Gollwitzer et Sheeran 2006). Un
   // geste, facultatif, au premier choix seulement ; la réponse règle l'heure du rappel d'agenda déjà présent dans l'appli.
+  // Elle ne touche jamais aux jours, que l'étudiant coche dans « Rappels » : la phrase « Noté… » dit ce qui est enregistré.
   const moment = plan ? '' : `<section class="moment card"><h2>${t('plMomQ')}</h2>
       <div class="seg" role="group" aria-label="${esc(t('plMomQ'))}">${MOMENTS.map(([v, k]) => `<button type="button" data-action="moment" data-v="${v}" aria-pressed="${!!S.momentSet && S.remind.time === v}">${t(k)}</button>`).join('')}</div>
-      ${S.momentSet ? `<p class="pacenote">${t('plMomOk', esc(S.remind.time))} <button class="link" data-action="remind">${ICON.cal} ${t('remAdd')}</button></p>` : `<p class="pacenote">${t('plMomHint')}</p>`}</section>`;
+      ${S.momentSet ? `<p class="pacenote">${t(myDays().length === 7 ? 'plMomOk' : 'plMomOkSome', esc(S.remind.time))} <button class="link" data-action="remind">${ICON.cal} ${t('remAdd')}</button></p>` : `<p class="pacenote">${t('plMomHint')}</p>`}</section>`;
   // « J'ai moins de jours » : l'étudiant dit ses jours, l'appli répond ce qui sera prêt, sans rien embellir.
   const dNow = plan ? Math.max(0, dayIndex(plan.start, now)) : 0, n = Math.round(Math.min(d.days, Math.max(0, S.ownDays || 0)));
   const own = !n ? `<p class="ownlink"><button class="link" data-action="own-open">${t('plOwnLink')}</button></p>` : (o => `<section class="card ownbox"><h2>${t('plOwnQ')}</h2>
@@ -2002,7 +2003,8 @@ app.addEventListener('click', e => {
     S.ownDays = action === 'own-open' ? Math.min(d.days, 3) : Math.min(d.days, Math.max(1, (S.ownDays || 1) + (b.dataset.v === '1' ? 1 : -1)));
     render(); app.querySelector(action === 'own-open' ? '.ownbox .stepper button:not([disabled])' : `.ownbox [data-action=own-step][data-v="${b.dataset.v === '1' ? '1' : '-1'}"]:not([disabled]), .ownbox .stepper button:not([disabled])`)?.focus();
   }
-  else if (action === 'moment') { const m = MOMENTS.find(x => x[0] === b.dataset.v); if (!m || S.view !== 'plan') return; S.remind = { ...S.remind, time: m[0], days: 'daily' }; S.momentSet = true; saveSettings(); render(); app.querySelector(`[data-action=moment][data-v="${m[0]}"]`)?.focus(); }
+  else if (action === 'moment') { const m = MOMENTS.find(x => x[0] === b.dataset.v); if (!m || S.view !== 'plan') return; S.remind = { ...S.remind, time: m[0] }; S.momentSet = true;      // l'heure seule : les jours se cochent dans « Rappels »
+    saveSettings(); render(); app.querySelector(`[data-action=moment][data-v="${m[0]}"]`)?.focus(); }
   else if (action === 'place') openPlace(id);
   else if (action === 'place-pick') {      // cocher un mot : sans redessiner l'écran, pour ne perdre ni la place ni le focus
     const d = S.view === 'place' ? S.decks.find(x => x.id === S.placeId) : null, cid = b.dataset.card; if (!d || !Object.hasOwn(d.byId, cid) || !isNew(S.progress[d.id]?.[cid])) return;

@@ -1785,6 +1785,7 @@ t('rappel : jours du rappel cochés à la main, pré-cochés d’après le plan'
   assert.ok(buildICS({ days: ['SU;X-EVIL:1', 'MO\r\nBEGIN:VEVENT'], now }).includes('RRULE:FREQ=DAILY'), 'jours forgés : jamais écrits dans le fichier');
   const { STR } = await import('../js/i18n.js');
   for (const l of ['fr', 'en', 'es']) { assert.equal(STR[l].dayInitials.length, 7); assert.equal(STR[l].dayNames.length, 7); assert.ok(STR[l].remAdvPlan && STR[l].remAdvFree && STR[l].plcGo_1 && STR[l].plcGo_n.includes('{0}')); assert.equal(STR[l].remThree, undefined); }
+  for (const l of ['fr', 'en', 'es']) assert.ok(STR[l].plMomOkSome.includes('{0}') && !/chaque jour|every day|cada día/.test(STR[l].plMomOkSome), 'jours décochés : la phrase ne dit plus « chaque jour »');
   assert.equal(STR.fr.plcSkip, 'Aucun'); assert.equal(STR.fr.plcSkipSome, 'Passer'); assert.equal(STR.fr.plcGo_n.replace(/\u00a0/g, ' '), 'Écrire ces {0} mots');      // l'espace entre le nombre et « mots » est insécable
 });
 
