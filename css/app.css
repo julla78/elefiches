@@ -446,6 +446,11 @@ summary .tag.ok { background: var(--good-soft); color: var(--good); } summary .t
 select { max-width: 100%; min-width: 0; }
 .pick[hidden] { display: none; }
 /* Les catégories, avec un exemple : nom, définition courte, exemple dans la langue du paquet */
+/* Fiches supprimées : une ligne par fiche, le mot à gauche, « Remettre » à droite */
+.trash { margin-top: 16px; }
+.trashlist { list-style: none; margin: 0; padding: 0; }
+.trashlist li { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; border-top: 1px solid var(--line); }
+.trashlist button { min-height: 44px; }
 .kindhelp h3 { font-size: 1rem; margin: 14px 0 0; }
 .kinds { margin: 0; }
 .kinds dt { font-weight: 700; margin-top: 10px; }

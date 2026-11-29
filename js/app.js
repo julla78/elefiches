@@ -1173,7 +1173,9 @@ function editView() {
         <button class="cardrow" data-action="card" data-id="${c.id}" style="--th:${hue(c.theme)}">
         ${c.image ? `<img src="${esc(c.image)}" alt="">` : '<span class="swatch"></span>'}
         <span><b lang="${d.lang}">${esc(c.word)}</b><br><span class="meta">${esc(short(meaning(c)))}</span></span>
-        <span class="marks">${c.audio ? '🔊' : ''}</span></button></li>`).join('')}</ul></section>`;
+        <span class="marks">${c.audio ? '🔊' : ''}</span></button></li>`).join('')}</ul>
+      ${d.trash?.length ? `<details class="more trash"><summary>${t('trashTitle', d.trash.length)}</summary><p class="sethint">${t('trashHint')}</p>
+        <ul class="trashlist">${d.trash.map((c, i) => `<li><span lang="${d.lang}">${esc(c.word)}</span><button type="button" class="link" data-action="undel-card" data-i="${i}">${t('trashBack')}</button></li>`).join('')}</ul></details>` : ''}</section>`;
 }
 
 function cardView() {
@@ -2058,7 +2060,25 @@ app.addEventListener('click', e => {
   else if (action === 'card') { if (!TEACHER || !editing()) return; const c = Object.hasOwn(editing().byId, id) ? editing().byId[id] : undefined; S.cardId = id; S.draft = { image: c?.image, audio: c?.audio }; S.notice = null; S.view = 'card'; window.scrollTo?.(0, 0); render(); }
   else if (action === 'clear') { S.draft[b.dataset.key] = undefined; const u = b.closest('form')[b.dataset.key + 'Url']; if (u) u.value = ''; showDraft(); }
   else if (action === 'test-audio') { const f = b.closest('form'); speak({ word: f.word.value, audio: safeUrl(S.draft.audio) }, editing().lang); }
-  else if (action === 'del-card') { if (!TEACHER || !editing()) return; const d = editing(); d.demo = false; d.cards = d.cards.filter(c => c.id !== S.cardId); prepare(d); saveDecks(); S.view = 'edit'; render(); }
+  else if (action === 'del-card') {
+    // La fiche n'est pas détruite : elle passe dans « Fiches supprimées », d'où l'enseignant peut la remettre. La
+    // progression des étudiants, rangée par identifiant de fiche, n'est pas touchée : une fiche remise la retrouve.
+    if (!TEACHER || !editing()) return;
+    const d = editing(), at = d.cards.findIndex(c => c.id === S.cardId);
+    if (at < 0) return;
+    const [gone] = d.cards.splice(at, 1);
+    d.trash = [...(d.trash || []), { ...gone, trashedAt: at }]; d.demo = false; prepare(d); saveDecks(); S.view = 'edit'; render(); toast(t('cardDeleted'));
+  }
+  else if (action === 'undel-card') {
+    if (!TEACHER || !editing()) return;
+    const d = editing(), k = /^\d+$/.test(b.dataset.i || '') ? Number(b.dataset.i) : -1, tr = d.trash || [];
+    if (!Object.hasOwn(tr, k)) return;
+    const { trashedAt, ...c } = tr[k];
+    if (Object.hasOwn(d.byId, c.id)) return toast(t('trashDup'));
+    d.trash = tr.filter((_, j) => j !== k);
+    d.cards.splice(Math.min(Number.isInteger(trashedAt) ? trashedAt : d.cards.length, d.cards.length), 0, c);
+    d.demo = false; prepare(d); saveDecks(); render(); toast(t('cardRestored'));
+  }
   else if (action === 'export') {
     const d = S.decks.find(x => x.id === id), lv = (d.level || '').toLowerCase(), base = slug(d.name), name = lv && !base.split('-').includes(lv) ? `${base}-${lv}` : base;
     download(name + '.json', deckToJSON(d), false);

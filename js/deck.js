@@ -325,6 +325,7 @@ export function mergeDecks(decks, name) {
 }
 
 // Calcule ce qui se déduit des fiches : phrases à trous et fiches « voisines » (sens proche).
+export const TRASH_MAX = 30;
 export function prepare(deck) {
   deck.name = nameOf(deck.name) || 'Paquet';
   // Niveau absent : on le lit dans le nom (« Logement (A2) ») ; sinon A2 par défaut, et l'import demande de le choisir.
@@ -334,6 +335,10 @@ export function prepare(deck) {
   if (!safeKey(deck.id)) deck.id = 'd' + hash(norm(String(deck.name || 'paquet')));
   deck.name = String(deck.name || 'Paquet').slice(0, 120);
   deck.cards = (Array.isArray(deck.cards) ? deck.cards : []).filter(c => c && typeof c === 'object' && typeof c.word === 'string' && c.word.trim());
+  // Fiches supprimées par l'enseignant : gardées à part pour pouvoir être remises (les dernières seulement). Elles ne sont
+  // dans aucune séance et ne partent jamais dans le fichier donné aux étudiants (deckToJSON).
+  deck.trash = (Array.isArray(deck.trash) ? deck.trash : []).filter(c => c && typeof c === 'object' && typeof c.word === 'string' && c.word.trim()).slice(-TRASH_MAX)
+    .map(c => ({ ...c, word: c.word.slice(0, 200) }));      // seul le mot s'affiche tant que la fiche est à part ; remise, elle repasse par tous les contrôles
   if (deck.cards.length > DECK_LIMITS.cards) { deck.skipped = (deck.skipped || 0) + deck.cards.length - DECK_LIMITS.cards; deck.cards = deck.cards.slice(0, DECK_LIMITS.cards); }
   if (deck.fields !== undefined) deck.fields = (Array.isArray(deck.fields) ? deck.fields : []).filter(f => typeof f === 'string').slice(0, 60).map(f => f.slice(0, 80));
   const ids = new Set();
@@ -454,6 +459,7 @@ export function serialize(deck) {
   return {
     id: deck.id, name: deck.name, lang: deck.lang, level: deck.level, grid: deck.grid, days: deck.days, seen: deck.seen, fields: deck.fields, demo: deck.demo,
     cards: deck.cards.map(({ clozes, neighbours, bare, key, ...c }) => c),   // helpLangs, byId et twins sont recalculés
+    trash: deck.trash?.length ? deck.trash.map(({ clozes, neighbours, bare, key, ...c }) => c) : undefined,
   };
 }
 
@@ -464,7 +470,7 @@ export function deckToJSON(deck) {
   // elles ne s'affichent nulle part, et leur contenu peut être personnel. Ni ces colonnes (extra) ni la liste des
   // noms de colonnes du tableur (fields, que rien ne relit : elle dirait encore « Notes perso » ou « Doute ») ne
   // partent dans le fichier (décision du 26 novembre 2026).
-  const { fields, ...out } = serialize(deck);
+  const { fields, trash, ...out } = serialize(deck);      // les fiches supprimées restent chez l'enseignant
   return JSON.stringify({ elefiches: 1, ...out, cards: out.cards.map(({ doubt, extra, ...c }) => c) }, null, 1);
 }
 // Une IA entoure souvent le paquet d'un bloc de code ou d'une phrase : on ne garde que l'objet JSON.

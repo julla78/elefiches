@@ -1885,6 +1885,30 @@ t('catégories : types de fiches, mots d’attente jamais exigés, auxiliaires',
   for (const l of ['fr', 'es']) { assert.ok(/N'écris JAMAIS « modal »/.test(text(l)) && !/verbe à particule/.test(text(l)) && /verbe pronominal/.test(text(l)), l); }
   for (const l of ['fr', 'en', 'es']) { assert.ok(!/retire-la/.test(text(l)) && /Ne retire et n'ajoute aucun mot/.test(text(l)) && !/semi-?modal/i.test(text(l)) && /N'abrège jamais/.test(text(l)) && /sans parenthèses, il fait partie de l'expression/.test(text(l)), l); }
   for (const l of ['fr', 'en', 'es']) assert.ok(STR[l].kindHelpNote);
+  // Mots de lieu : seule exception à « n'illustre pas les mots grammaticaux » ; même personnage et même repère d'une fiche à l'autre.
+  for (const [l, yes, no] of [['fr', '« sur », « sous »', '« de », « pour »'], ['en', '« on », « under »', '« of », « for »'], ['es', '« sobre », « debajo de »', '« de », « para »']]) for (const level of ['A1', 'B1']) {
+    const txt = Object.values(buildPrompts({ lang: l, level, topic: 'x', words: 'a\nb\nc' })).filter(x => typeof x === 'string').join('\n');
+    assert.ok(txt.split('scène de position').length >= 4 && txt.includes(yes) && /MÊME personnage et le MÊME repère/.test(txt) && !/undefined/.test(txt), `mots de lieu : ${l} ${level}`);
+    assert.ok(txt.split('Style d\'Éléfiches').length === 3 && /sans contour noir/.test(txt) && /N'imite le style d'aucune marque/.test(txt) && !/contours simples/.test(txt), `style des images, fichiers et planches : ${l} ${level}`);
+    assert.equal(txt.includes('Seule exception'), level === 'B1', `exception dite seulement quand toutes les fiches n'ont pas d'image : ${l} ${level}`);
+    if (level === 'B1') assert.ok(txt.includes(no), `autres prépositions sans image : ${l}`);
+  }
+});
+
+// Fiches supprimées : gardées à part chez l'enseignant, jamais dans le fichier des étudiants, plafonnées.
+t('fiches supprimées : gardées pour être remises, absentes du fichier des étudiants', async () => {
+  const { TRASH_MAX, serialize, deckToJSON } = await import('../js/deck.js'), { STR } = await import('../js/i18n.js');
+  const card = (w, i) => ({ id: 'c' + i, word: w, definition: 'Définition de ' + w + '.', examples: ['Voici ' + w + '.'] });
+  const d = prepare({ name: 't', lang: 'fr', level: 'A2', cards: [card('un café', 1), card('un thé', 2), card('un jus', 4)], trash: [card('une tasse', 3), null, { word: '' }, 'x'] });
+  assert.deepEqual(d.trash.map(c => c.word), ['une tasse'], 'entrées abîmées écartées');
+  assert.deepEqual(serialize(d).trash.map(c => c.word), ['une tasse']); assert.ok(!('clozes' in serialize(d).trash[0]));
+  const out = JSON.parse(deckToJSON(d)); assert.ok(!('trash' in out) && !JSON.stringify(out).includes('tasse'), 'le fichier des étudiants ne contient aucune fiche supprimée');
+  assert.equal(deckFromJSON(JSON.stringify({ ...out, trash: [card('piège', 9)] })).trash.length, 0, 'un fichier importé n’apporte jamais de fiches supprimées');
+  assert.equal(serialize(prepare({ name: 'v', lang: 'fr', cards: [card('a b', 1)] })).trash, undefined);
+  const many = prepare({ name: 'm', lang: 'fr', cards: [card('un mot', 0)], trash: Array.from({ length: TRASH_MAX + 12 }, (_, i) => card('mot ' + i, i + 1)) });
+  assert.equal(prepare({ name: 'l', lang: 'fr', cards: [card('un mot', 0)], trash: [card('x'.repeat(5000), 1)] }).trash[0].word.length, 200, 'mot d’une fiche supprimée : coupé comme les autres');
+  assert.equal(many.trash.length, TRASH_MAX); assert.equal(many.trash.at(-1).word, 'mot ' + (TRASH_MAX + 11), 'les dernières supprimées sont gardées');
+  for (const l of ['fr', 'en', 'es']) for (const k of ['cardDeleted', 'cardRestored', 'trashTitle', 'trashHint', 'trashBack', 'trashDup']) assert.ok(STR[l][k], k + ' en ' + l);
 });
 
 await Promise.all(pending);
