@@ -2,7 +2,7 @@
 import * as store from './store.js';
 import { deckFromCSV, deckFromJSON, deckFromAnki, mergeDecks, audit, REGISTERS, safeKey, deckToJSON, looksJSON, levelIn, prepare, serialize, hash, demoDeck, MODELS, safeUrl, LEVELS, PLAN_DAYS, adviseDays } from './deck.js';
 import { summary, boxOf, dueInDays, isNew, isDue, stageOf, HERD_BOX, shiftProgress, nextDueIn } from './scheduler.js';
-import { Session, Challenge, Tour, Placement, meaning, gloss, pickNew, judge, roomFor, buildActivity, ANCHOR_BOX, SELF, kindOf, suggestKind, genderOf, needsGender, GENDERED_LANGS } from './session.js';
+import { Session, Challenge, Tour, Placement, meaning, gloss, pickNew, judge, roomFor, buildActivity, ANCHOR_BOX, SELF, kindOf, suggestKind, genderOf, needsGender, GENDERED_LANGS, cleanFirst } from './session.js';
 import { clozeParts, norm, noAcc, noArt, diffParts, remark, spoken, slug } from './match.js';
 import { KINDS, kindsFor, alsoOf, withAlso, dualOf, kindExample, kindVariant, canBeLiteral, choosable } from './kinds.js';
 import { unzip, typeOf } from './zip.js';
@@ -1536,7 +1536,8 @@ function sense(card, lang, cls = 'def') {
   return `<p class="${cls}" lang="${card.definition ? lang : (h && h !== '*' ? h : '')}">${esc(meaning(card, h))}</p>${g ? `<p class="gloss"${h !== '*' ? ` lang="${h}"` : ''}>${esc(g)}</p>` : ''}`;
 }
 
-function introView(card, lang) {
+function introView(card, lang, ex = 0) {
+  const shown = card.examples[Number.isInteger(ex) ? ex : 0] ?? card.examples[0];      // la première phrase, sauf fuite vers un mot attendu (session.js)
   return `<div class="card study intro" style="--th:${hue(card.theme)}">
     <p class="kicker">${t('newCard')}</p>
     ${illus(card)}
@@ -1544,7 +1545,7 @@ function introView(card, lang) {
     ${card.ipa ? `<p class="ipa">${esc(card.ipa)}</p>` : ''}
     ${chips(card)}
     ${sense(card, lang)}
-    ${card.examples[0] ? `<p class="example" lang="${lang}">${esc(card.examples[0])}</p>` : ''}
+    ${shown ? `<p class="example" lang="${lang}">${esc(shown)}</p>` : ''}
     <button class="primary" data-action="next" autofocus>${t('gotIt')}</button>
   </div>`;
 }
@@ -1735,11 +1736,17 @@ function feedbackView(step, lang) {
 
 // Phrases d'un retour (« ancrer puis varier ») : tant que le mot est en boîte 1, avant ou après la réponse, la première phrase et
 // elle seule ; ensuite, dans l'ordre de cette rencontre, d'abord une phrase qui n'est pas déjà à l'écran.
+// Fuites entre fiches : une phrase qui contient le mot d'une fiche encore attendue dans la séance passe après les autres.
 function fbExamples(card, a, fb, n) {
-  if (Math.min(fb.boxBefore || 1, fb.boxAfter || 1) <= ANCHOR_BOX) return card.examples.slice(0, 1);
-  const flat = x => String(x).replace(/[’`´]/g, "'"), shown = a.cloze ? a.cloze.text : a.type === 'speak' ? flat(a.model || '') : '';
-  const turn = (Array.isArray(a.rank) ? a.rank : []).map(i => card.examples[i]).filter(e => typeof e === 'string'), list = turn.length ? turn : card.examples;
-  return [...list.filter(e => flat(e) !== shown), ...list.filter(e => flat(e) === shown)].slice(0, n);
+  const all = card.examples.map((_, i) => i), avoid = S.session?.pending?.(card.id) || null, text = i => card.examples[i];
+  if (Math.min(fb.boxBefore || 1, fb.boxAfter || 1) <= ANCHOR_BOX) {
+    // La phrase d'ancrage : la première, ou celle de la découverte quand la première contenait un mot attendu.
+    const lead = S.session?.lead?.[card.id], first = Number.isInteger(lead) && lead > 0 && lead < all.length ? lead : 0;
+    return cleanFirst(card, [first, ...all.filter(i => i !== first)], avoid).slice(0, 1).map(text);
+  }
+  const flat = x => String(x).replace(/[’`´]/g, "'"), shown = a.cloze ? a.cloze.text : a.type === 'speak' ? flat(a.model || '') : '', onScreen = i => flat(text(i)) === shown;
+  const turn = (Array.isArray(a.rank) ? a.rank : []).filter(i => Number.isInteger(i) && typeof text(i) === 'string'), base = turn.length ? turn : all;
+  return cleanFirst(card, [...base.filter(i => !onScreen(i)), ...base.filter(onScreen)], avoid).slice(0, n).map(text);
 }
 
 // Une bonne réponse n'est enregistrée qu'après que l'étudiant a dit comment elle est venue : « Facile », « J'ai hésité »
@@ -1876,7 +1883,7 @@ function sessionView() {
       ${mealBar(pct, S.feedback ? (S.feedback.ok ? 'joy' : 'oops') : 'idle', t('sessionBar'), s.today.length)}
     </div>
     ${(tag => tag ? `<p class="where"><span class="chip box">${tag}</span></p>` : '')(s.placement ? t('plcChip') : s.tour ? (s.box ? t('tourN', s.box) : t('tourAll')) : s.friendly ? t('fmChip') : s.challenge ? t('challengeN', S.chStage) : step.intro ? '' : step.activity.multi ? t('recap') : t('box', +box || 1))}
-    ${step.intro ? introView(step.card, lang) : activityView(step, lang)}`;
+    ${step.intro ? introView(step.card, lang, step.ex) : activityView(step, lang)}`;
 }
 
 function doneView() {

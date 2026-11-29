@@ -1,6 +1,6 @@
 // Éléfiches — lecture des paquets de fiches (CSV) et modèle de données.
-import { norm, noAcc, heads, clozes, unmark, unheld } from './match.js';
-import { kindOf, takesHolder, kindAllowed, choosable } from './kinds.js';
+import { norm, noAcc, heads, clozes, unmark, unheld, mentionFinder } from './match.js';
+import { kindOf, takesHolder, kindAllowed, choosable, KIND_GROUPS } from './kinds.js';
 import { LIMITS } from './levels.js';
 
 export function hash(s) {
@@ -341,7 +341,7 @@ export function prepare(deck) {
   // Fiches supprimées par l'enseignant : gardées à part pour pouvoir être remises (les dernières seulement). Elles ne sont
   // dans aucune séance et ne partent jamais dans le fichier donné aux étudiants (deckToJSON).
   deck.trash = (Array.isArray(deck.trash) ? deck.trash : []).filter(c => c && typeof c === 'object' && typeof c.word === 'string' && c.word.trim()).slice(-TRASH_MAX)
-    .map(c => ({ ...c, word: c.word.slice(0, 200) }));      // seul le mot s'affiche tant que la fiche est à part ; remise, elle repasse par tous les contrôles
+    .map(({ echoes, ...c }) => ({ ...c, word: c.word.slice(0, 200) }));      // seul le mot s'affiche tant que la fiche est à part ; remise, elle repasse par tous les contrôles
   if (deck.cards.length > DECK_LIMITS.cards) { deck.skipped = (deck.skipped || 0) + deck.cards.length - DECK_LIMITS.cards; deck.cards = deck.cards.slice(0, DECK_LIMITS.cards); }
   if (deck.fields !== undefined) deck.fields = (Array.isArray(deck.fields) ? deck.fields : []).filter(f => typeof f === 'string').slice(0, 60).map(f => f.slice(0, 80));
   const ids = new Set();
@@ -404,6 +404,23 @@ export function prepare(deck) {
     const group = direct.get(hub.id); if (group.length < 2 || group.length > 30) continue;
     for (const a of group) { const A = cardOf.get(a), have = new Set(A.neighbours); for (const b of group) if (a !== b && !have.has(b)) { A.neighbours.push(b); have.add(b); } }
   }
+  // Fuites entre fiches : pour chaque fiche, les AUTRES fiches du paquet dont le mot se lit dans ce qu'elle montre (chaque
+  // phrase d'exemple, hors du mot de la fiche lui-même ; la définition ; la situation). La séance s'en sert pour ne pas
+  // montrer le mot d'une fiche juste avant de le demander (session.js) ; le contrôle du paquet, pour conseiller l'enseignant.
+  // Une fiche de même écriture (« en » et « en ») n'est pas une fuite. Champ calculé, jamais enregistré.
+  // Les mots grammaticaux ne sont pas cherchés : ils sont dans toutes les phrases. Pour un verbe ou une expression, dont le
+  // premier mot se conjugue (« avoir soif », « J'ai très soif. »), la suite du groupe suffit à le reconnaître.
+  const GRAMMAR = new Set(['préposition', 'déterminant', 'pronom', 'conjonction', 'auxiliaire', 'modal', 'nombre']);
+  const tailed = new Set([...KIND_GROUPS[1][1], 'verbe prépositionnel', 'expression', 'formule', 'proverbe']);
+  const find = mentionFinder(deck.cards.filter(c => !GRAMMAR.has(kindOf(c))).map(c => ({ id: c.id, word: c.bare, holds: takesHolder(kindOf(c)), tail: tailed.has(kindOf(c)) })), deck.lang);
+  const keyOf = new Map(deck.cards.map(c => [c.id, c.key]));
+  for (const c of deck.cards) {
+    const others = ids => ids.filter(id => id !== c.id && keyOf.get(id) !== c.key);
+    c.echoes = {
+      ex: c.examples.map(e => { const s = String(e).replace(/[’`´]/g, "'"), own = c.clozes.find(x => x.text === s); return others(find(s, own ? own.spans : [])); }),
+      def: others(find(c.definition || '', [], true)), sit: others(find(c.situation || '')),
+    };
+  }
   const seen = new Map();
   for (const c of deck.cards) seen.set(c.key, (seen.get(c.key) || 0) + 1);
   deck.homographs = new Set([...seen].filter(([, n]) => n > 1).map(([k]) => k));   // deux fiches « En »
@@ -452,6 +469,13 @@ export function audit(deck) {
   // Doutes que l'IA (ou l'enseignant) a notés sur une fiche : à lire avant de donner le paquet aux étudiants.
   add('auDoubt', deck.cards.filter(c => c.doubt), true, deck.cards.filter(c => c.doubt).map(c => `${c.word} : ${c.doubt}`));
   add('auFewExamples', deck.cards.filter(c => c.examples.length === 1), false);      // une seule phrase : rien à faire varier
+  // Fuites entre fiches : seul le cas que la séance ne peut pas éviter d'elle-même est signalé, avec son action. Une phrase
+  // qui contient un autre mot du paquet n'est pas un défaut tant que la fiche en a une autre à montrer. Une définition qui
+  // en contient un n'est pas signalée : dans une liste par thème c'est le cas d'une fiche sur trois (« un job : mot familier
+  // pour un emploi »), l'enseignant n'y peut souvent rien, et la séance pose alors les deux questions dans le bon ordre.
+  const named = ids => [...new Set(ids)].map(id => deck.byId?.[id]?.bare).filter(Boolean).join(', '), E = c => c.echoes || { ex: [] };
+  const allEcho = deck.cards.filter(c => c.examples.length && E(c).ex.length === c.examples.length && E(c).ex.every(x => x.length));
+  add('auEchoAll', allEcho, false, allEcho.map(c => `${c.bare} (${named(E(c).ex.flat())})`));
   add('auNoSituation', deck.cards.filter(c => !c.situation), false);
   // Une fiche toujours écrite (expression, mot + préposition) n'a pas besoin de mots pièges : pas de conseil sans action possible.
   add('auNoTraps', deck.cards.filter(c => !(c.distractors || []).length && !(c.pos && !choosable(kindOf(c)))), false);
@@ -462,8 +486,8 @@ export function audit(deck) {
 export function serialize(deck) {
   return {
     id: deck.id, name: deck.name, lang: deck.lang, level: deck.level, grid: deck.grid, days: deck.days, seen: deck.seen, fields: deck.fields, demo: deck.demo,
-    cards: deck.cards.map(({ clozes, neighbours, bare, key, ...c }) => c),   // helpLangs, byId et twins sont recalculés
-    trash: deck.trash?.length ? deck.trash.map(({ clozes, neighbours, bare, key, ...c }) => c) : undefined,
+    cards: deck.cards.map(({ clozes, neighbours, bare, key, echoes, ...c }) => c),   // helpLangs, byId et twins sont recalculés
+    trash: deck.trash?.length ? deck.trash.map(({ clozes, neighbours, bare, key, echoes, ...c }) => c) : undefined,
   };
 }
 

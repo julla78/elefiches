@@ -319,6 +319,80 @@ export function findSpans(sentence, word, holds = false) {
   return null;
 }
 
+// ---------- Fuites entre fiches ----------
+// Règle du 29 novembre 2026 : une question ne doit jamais donner la réponse d'une autre. Il faut donc savoir quels AUTRES mots
+// du paquet un texte montre (une phrase d'exemple, une définition, une situation). Le repérage est celui qui sert déjà à
+// trouver le mot d'une fiche dans ses propres phrases, en un peu plus strict : les formes fléchies sont reconnues (« serveurs »,
+// « embauché », « working »), l'élision aussi (« l'addition »), mais un mot grammatical de la phrase ne vaut que pour lui-même
+// (« dans » n'est pas « la danse ») et le mot de la fiche doit se retrouver presque entier (« photo » n'est pas « photographie »).
+// entries : [{ id, word, holds, tail }]. tail : pour une fiche dont le premier mot peut être conjugué (« avoir soif »,
+// « tomber dans les pommes »), la suite du groupe suffit à la reconnaître (« J'ai très soif. »).
+// Renvoie une fonction (texte, zones à ignorer, groupe entier exigé) → identifiants des fiches dont le mot se lit dans le texte.
+// Dans une définition, seul le groupe entier compte : « boisson chaude » ne donne pas « avoir chaud ».
+// Coût : chaque groupe de mots est rangé sous les quatre premières lettres de son mot le plus long ; un texte n'essaie que
+// les groupes rangés sous le début d'un de ses propres mots, et le travail total est borné (voir ECHO_BUDGET).
+// Mots grammaticaux courants (sans accents), par langue du paquet : ils sont dans toutes les phrases. Une fiche qui n'est
+// faite que de tels mots n'est pas cherchée (on ne pourrait pas l'éviter), et dans une phrase ils ne sont jamais pris pour
+// une forme d'un autre mot. Par langue : « the » est un mot outil en anglais, « thé » un nom à apprendre en français.
+const FUNCTION_BY = {
+  fr: 'les des une que qui est sont pas par sur son ses mes tes mon ton nos vos dans pour avec sans chez vers sous entre depuis pendant jusque jusqu contre comme mais donc quand tres plus bien aussi tout tous toute toutes cette cela elle elles nous vous leur leurs notre votre',
+  en: 'the and for not with from into about over under after before that this these those there their they them then than what when where which who will would could should have has had been were was are his her our your its',
+  es: 'los las una uno unos unas del con por para desde hasta sobre como pero cuando muy mas que quien este esta estos estas ese esa eso estan hay sus mis tus',
+};
+const functionWords = lang => { const two = String(lang ?? '').slice(0, 2).toLowerCase(); return new Set((Object.hasOwn(FUNCTION_BY, two) ? FUNCTION_BY[two] : Object.values(FUNCTION_BY).join(' ')).split(' ')); };
+// a : clé d'un mot de la phrase ; b : clé d'un mot de la fiche (key : minuscules, sans accents).
+function echoKey(a, b, F) {
+  if (a === b) return true;
+  if (F.has(a) || a.length < 4 || b.length < 4) return false;
+  const n = Math.min(a.length, b.length); let p = 0;
+  while (p < n && a.charCodeAt(p) === b.charCodeAt(p)) p++;
+  return p >= Math.max(4, b.length - 2) && a.length - p <= 3;
+}
+// Bornes de coût (relecture de sécurité du 29 novembre 2026 : sans elles, un paquet forgé de mots tous semblables figeait
+// l'appli à chaque ouverture). Les clés sont calculées une fois ; un mot de fiche de plus de ECHO_WORD lettres n'est pas du
+// vocabulaire ; ECHO_BUCKET groupes au plus sous un même début ; ECHO_BUDGET mots comparés au plus pour tout un paquet : au-delà, le
+// repérage s'arrête (plus rien n'est signalé), l'appli reste utilisable.
+const ECHO_BUCKET = 40, ECHO_WORD = 40, ECHO_BUDGET = 1500000;
+export function mentionFinder(entries, lang = '') {
+  const F = functionWords(lang), index = new Map(); let budget = ECHO_BUDGET;
+  // Les mêmes mots reviennent d'une phrase à l'autre : leur clé (sans accents) n'est calculée qu'une fois.
+  const memo = new Map(), keyOf = w => { let k = memo.get(w); if (k === undefined) { k = key(w); if (memo.size < 20000) memo.set(w, k); } return k; };
+  const solid = k => k.length >= 3 && !F.has(k);
+  const put = (id, keys, part) => {
+    let at = -1; keys.forEach((k, i) => { if (solid(k) && (at < 0 || k.length > keys[at].length)) at = i; });
+    if (at < 0) return;      // « le », « à », « dans » : un tel mot est dans toutes les phrases, on ne pourrait pas l'éviter
+    const b = keys[at].slice(0, 4); let list = index.get(b);
+    if (!list) index.set(b, list = []);
+    if (list.length < ECHO_BUCKET) list.push({ id, keys, at, part });
+  };
+  for (const e of Array.isArray(entries) ? entries : []) for (const part of String(e?.word ?? '').slice(0, 400).split(/\s+\/\s+/).slice(0, 6)) {
+    const base = part.replace(/\s\([^)]*\)/g, '').replace(/\(([^)\s]+)\)/g, '').trim();
+    if (!base || /…|\.\.\./.test(base)) continue;      // forme en deux morceaux (« de… à… ») : des mots grammaticaux
+    const keys = tokens(noArt(e.holds ? unheld(norm(base)) : norm(base))).map(x => key(x.t));
+    if (!keys.length || keys.length > 12 || keys.some(k => k.length > ECHO_WORD)) continue;
+    put(e.id, keys, false);
+    if (e.tail && keys.length > 1 && keys.slice(1).some(k => k.length >= 4 && !F.has(k))) put(e.id, keys.slice(1), true);
+  }
+  return (text, hide = [], whole = false) => {
+    if (budget <= 0) return [];
+    let s = String(text ?? '').slice(0, 2000).replace(/[’`´]/g, "'");
+    for (const sp of Array.isArray(hide) ? hide.slice(0, 8) : []) if (sp && sp.end > sp.start) s = s.slice(0, sp.start) + ' '.repeat(Math.min(2000, sp.end - sp.start)) + s.slice(sp.end);
+    const T = tokens(s).slice(0, 80);      // une phrase d'exemple a 300 caractères au plus, une définition 500
+    const K = T.map(x => keyOf(x.t)), E = T.map(x => { if (!x.t.includes("'")) return ''; const m = x.t.toLowerCase().match(ELISION); return m ? keyOf(x.t.slice(m[0].length)) : ''; });
+    const same = (i, b) => echoKey(K[i], b, F) || (E[i] !== '' && echoKey(E[i], b, F));
+    const found = new Set();
+    for (let i = 0; i < T.length && budget > 0; i++) for (const k of E[i] ? [K[i], E[i]] : [K[i]]) {
+      for (const it of index.get(k.slice(0, 4)) || []) {
+        const from = i - it.at;      // le groupe se lit-il ici, son mot le plus long étant ce mot de la phrase ?
+        if (found.has(it.id) || (whole && it.part) || from < 0 || from + it.keys.length > T.length) continue;
+        budget -= it.keys.length;      // le coût d'un essai suit la longueur du groupe
+        if (it.keys.every((b, j) => same(from + j, b))) found.add(it.id);
+      }
+    }
+    return [...found];
+  };
+}
+
 // Toutes les phrases à trous possibles pour une fiche.
 // Si le paquet a marqué le mot dans l'exemple (« Mon dossier [stood out] parmi… »), cette marque fait foi :
 // aucune devinette sur les formes conjuguées ou irrégulières. Sinon, le mot est cherché dans la phrase.

@@ -21,6 +21,10 @@ import { exampleOrder, ANCHOR_BOX } from '../js/session.js';
 import { levelIn, looksJSON, deckFromAnki } from '../js/deck.js';
 import { openSqlite } from '../js/sqlite.js';
 import { execFileSync } from 'node:child_process';
+// Lot « Fuites entre fiches » : ses groupes sont synchrones (imports ici), pour ne pas s'exécuter dans la fenêtre chronométrée d'un groupe asynchrone.
+import { mentionFinder } from '../js/match.js';
+import { cleanFirst, echoIn } from '../js/session.js';
+import { STR as STR_FU } from '../js/i18n.js';
 
 // État de fiche réaliste (tel que le calendrier le produit), pour les tests de sauvegarde.
 const st = (box, last, extra = {}) => ({ seen: true, box, lastOk: true, fsrs: { state: 2, stability: 5, difficulty: 5, due: last + 86400000, last_review: last, reps: 1, lapses: 0, ...extra } });
@@ -2064,6 +2068,136 @@ t('catégories : exemple du nom, ligne d’exemple, pas de mots pièges pour une
   const tip = audit(d).find(x => x.key === 'auNoTraps');
   assert.deepEqual(tip ? tip.cards.map(c => c.word) : [], ['A boat', 'Whatever'], 'le conseil « sans mots pièges » ne vise ni une expression ni un mot + préposition');
   for (const l of ['fr', 'en', 'es']) { const pr = buildPrompts({ lang: l, level: 'B1', topic: 'x', count: 20 }), text = Object.values(pr).filter(v => typeof v === 'string').join('\n'); assert.ok(/pour une fiche "expression" ou "mot \+ préposition", écris une liste vide \(\[\]\)/.test(text) && /Elles ne concernent pas les fiches "expression" et "mot \+ préposition"/.test(text) && /n'a pas de mots pièges : n'en ajoute pas/.test(text), 'prompt ' + l); }
+});
+
+// Lot « Fuites entre fiches » (règle du 29 novembre 2026) : une question ne donne jamais la réponse d'une autre.
+t('fuites : le repérage des autres mots du paquet dans un texte', () => {
+  const f = mentionFinder([{ id: 'serveur', word: 'Un serveur / une serveuse' }, { id: 'addition', word: "L'addition" }, { id: 'soif', word: 'Avoir soif', tail: true }, { id: 'le', word: 'Le' }, { id: 'dans', word: 'Dans' },
+    { id: 'danse', word: 'La danse' }, { id: 'photo', word: 'Une photo' }, { id: 'put', word: 'To put up with someone', holds: true, tail: true }, { id: 'we', word: 'Un week-end' }, { id: 'work', word: 'To work' }, { id: 'chaud', word: 'Avoir chaud', tail: true }, { id: 'deà', word: 'De… à…' }]);
+  assert.deepEqual(f('La serveuse apporte l’addition.').sort(), ['addition', 'serveur'], 'forme féminine, élision, apostrophe courbe');
+  assert.deepEqual(f('Les serveurs sont aimables.'), ['serveur'], 'pluriel');
+  assert.deepEqual(f('J’ai très soif ce week-end.').sort(), ['soif', 'we'], 'verbe conjugué : la suite du groupe suffit ; mot à trait d’union');
+  assert.deepEqual(f('Le chat dort dans le jardin de neuf à dix.'), [], 'un mot grammatical est dans toutes les phrases : il n’est pas cherché');
+  assert.deepEqual(f('Elle danse dans la rue.'), ['danse'], '« dans » n’est pas une forme de « danse »');
+  assert.deepEqual(f('La photographie est un art.'), [], '« photo » n’est pas « photographie »');
+  assert.deepEqual(f('I can’t put up with him. She is working.').sort(), ['put', 'work'], 'mot d’attente ignoré ; forme en -ing');
+  assert.deepEqual(f('La serveuse arrive.', [{ start: 3, end: 11 }]), [], 'la zone du mot de la fiche est ignorée');
+  assert.deepEqual(f('Boisson chaude et noire.', [], true), [], 'dans une définition, le groupe entier est exigé');
+  assert.deepEqual(f('Boisson chaude et noire.'), ['chaud']);
+  for (const bad of [null, undefined, 7, {}, [null, 3, { id: 'x' }, { id: 'y', word: null }]]) assert.deepEqual(mentionFinder(bad)('un texte'), []);
+  assert.deepEqual(f(null), []); assert.deepEqual(f('x'.repeat(5000)), []);
+  // Paquet hostile : des milliers de mots au même début ne figent pas le repérage.
+  const many = mentionFinder(Array.from({ length: 2000 }, (_, i) => ({ id: 'm' + i, word: 'motif' + i }))), t0 = Date.now();
+  for (let i = 0; i < 200; i++) many('motif1 motif2 motif3 motif4 motif5 motif6 motif7 motif8');
+  assert.ok(Date.now() - t0 < 4000, 'coût borné : ' + (Date.now() - t0) + ' ms');
+});
+
+t('fuites : le paquet note ce que chaque fiche montre des autres, sans l’enregistrer', () => {
+  const d = demoDeck(), by = w => d.cards.find(c => c.word === w), names = ids => ids.map(id => d.byId[id].word);
+  assert.deepEqual(names(by('Boire').echoes.ex[0]), ['Avoir soif'], '« J’ai soif : je voudrais boire quelque chose. »');
+  assert.deepEqual(by('Boire').echoes.ex[1], []);
+  assert.deepEqual(names(by('Avoir soif').echoes.def), ['Boire']);
+  assert.deepEqual(by('Un café').echoes.def, [], '« Boisson chaude » ne donne pas « avoir chaud »');
+  assert.deepEqual(names(by("L'addition").echoes.ex[1]), ['Un serveur / une serveuse']);
+  for (const c of d.cards) { assert.equal(c.echoes.ex.length, c.examples.length); for (const ids of [...c.echoes.ex, c.echoes.def, c.echoes.sit]) assert.ok(!ids.includes(c.id), 'une fiche ne se cite pas elle-même'); }
+  assert.ok(!JSON.stringify(serialize(d)).includes('"echoes"')); assert.ok(!deckToJSON(d).includes('"echoes"'), 'champ calculé : ni enregistré ni exporté');
+  // Deux fiches de même écriture ne sont pas une fuite l'une pour l'autre ; un mot grammatical classé n'est pas cherché.
+  const g = prepare({ name: 'g (A2)', lang: 'fr', level: 'A2', cards: [{ word: 'En', pos: 'préposition', definition: 'Dans un pays.', examples: ['Elle vit [en] France.'] }, { word: 'En', pos: 'pronom', definition: 'De cela.', examples: ['J’[en] veux en été.'] },
+    { word: 'Pendant', pos: 'préposition', definition: 'Durée.', examples: ['Il dort [pendant] le film.'] }, { word: 'Un film', pos: 'nom', definition: 'Histoire en images.', examples: ['Ce [film] dure deux heures.', 'Pendant le [film], il dort.'] }] });
+  assert.deepEqual(g.cards.map(c => c.echoes.ex.flat().length), [0, 0, 1, 0], 'seul « un film » est repéré, dans la phrase de « pendant »');
+  // Le contrôle du paquet ne signale que la fiche qui n'a AUCUNE phrase sans autre mot du paquet, avec son action.
+  const p = prepare({ name: 'p (A2)', lang: 'fr', level: 'A2', cards: [{ word: 'Un serveur', pos: 'nom', definition: 'Personne qui sert.', examples: ['Le [serveur] apporte l’addition.', 'Le [serveur] prend la commande.'] },
+    { word: 'Une addition', pos: 'nom', definition: 'Papier avec le prix.', examples: ['Je demande l’[addition].', 'L’[addition] arrive avec le serveur.'] }, { word: 'Une commande', pos: 'nom', definition: 'Ce que l’on demande.', examples: ['Ma [commande] est prête.'] }] });
+  const tip = audit(p).find(x => x.key === 'auEchoAll');
+  assert.deepEqual(tip.cards.map(c => c.word), ['Un serveur']); assert.equal(tip.warn, false); assert.deepEqual(tip.lines, ['Un serveur (Une addition, Une commande)']);
+  assert.equal(audit(d).find(x => x.key === 'auEchoAll'), undefined, 'la démonstration a toujours une phrase à montrer');
+});
+
+t('fuites : la séance choisit une phrase sans mot attendu, sinon elle déplace la question', () => {
+  const STR = STR_FU, d = demoDeck(), by = w => d.cards.find(c => c.word === w), boire = by('Boire'), soif = by('Avoir soif'), T0 = Date.UTC(2026, 10, 30, 9);
+  const avoid = new Set([soif.id]);
+  assert.deepEqual(echoIn(boire, 0, avoid), [soif.id]); assert.deepEqual(echoIn(boire, 0, null), []); assert.deepEqual(echoIn(boire, 0, new Set()), []);
+  assert.deepEqual(cleanFirst(boire, [0, 1], avoid), [1, 0]); assert.deepEqual(cleanFirst(boire, [0, 1], new Set([by('Payer').id])), [0, 1], 'ordre inchangé sans fuite');
+  // Phrase à trous : « Avoir soif » attend sa question, « Boire » montre donc sa seconde phrase, même en boîte 1.
+  for (const type of ['cloze-type', 'cloze-choice', 'order', 'speak']) {
+    const plain = buildActivity(d, boire, 1, () => 0.3, { force: type, vary: true, turn: 0 }), safe = buildActivity(d, boire, 1, () => 0.3, { force: type, vary: true, turn: 0, avoid });
+    if (plain.type !== type) continue;
+    const text = a => a.cloze?.text || a.model || a.answer;
+    assert.match(text(plain), /^J'ai soif/, type + ' : sans protection, la première phrase'); assert.doesNotMatch(text(safe), /soif/, type + ' : avec protection, une phrase sans « soif »'); assert.equal(safe.echo, undefined);
+  }
+  // Le sens de « Avoir soif » contient « boire » : rien à choisir, l'activité le déclare et la séance déplace la question.
+  const typed = buildActivity(d, soif, 1, () => 0.3, { force: 'type', avoid: new Set([boire.id]) }); assert.deepEqual(typed.echo, [boire.id]);
+  assert.equal(buildActivity(d, soif, 1, () => 0.3, { force: 'type' }).echo, undefined, 'sans fiche attendue, rien n’est déclaré');
+  // Phrase libre : les modèles qui contiennent un mot attendu sont retirés s'il en reste d'autres.
+  assert.deepEqual(buildActivity(d, boire, 5, () => 0.3, { force: 'sentence', avoid }).models, ["Qu'est-ce que vous voulez boire ?"]); assert.equal(buildActivity(d, boire, 5, () => 0.3, { force: 'sentence' }).models.length, 2);
+  // Séance entière, 60 tirages de trois jours (la simulation complète est dans les outils hors dépôt) : aucune phrase montrée (question ou découverte) ne contient le mot d'une fiche qui attend sa question.
+  let seed = 7; const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }, flat = x => String(x).replace(/[’`´]/g, "'");
+  let moved = 0, steps = 0, defLeft = 0;
+  for (let k = 0; k < 60; k++) {
+    const P = {}; let now = T0;
+    for (let day = 0; day < 3; day++, now += 86400000) {
+      const s = new Session(d, P, { now, rnd, plan: { fresh: 5, dueBy: now + 43200000 } }), total = s.queue.length; let served = 0;
+      for (let step = s.next(now), guard = 0; step; step = s.next(now)) {
+        assert.ok(++guard < 500, 'la séance se termine'); served++;
+        if (step.activity?.multi) { s.answer(step, true, now); continue; }
+        const c = step.card, wait = s.pending(c.id), exs = c.examples.map(flat), a = step.activity;
+        const shown = step.intro ? [step.ex] : a.cloze ? [exs.indexOf(a.cloze.text)] : a.model ? [exs.indexOf(a.model)] : a.models ? a.models.map(m => exs.indexOf(m)) : a.type === 'order' ? [exs.indexOf(a.answer)] : [];
+        for (const i of shown) assert.deepEqual(echoIn(c, i, wait), [], c.word + ' : « ' + c.examples[i] + ' » montrée alors que ' + echoIn(c, i, wait).map(id => d.byId[id].word) + ' attend');
+        if (step.intro) continue;
+        steps++; if (step.item.moved) moved++; if (c.echoes.def.some(id => wait.has(id))) { defLeft++; assert.ok(step.item.moved >= 3, 'un sens qui montre un mot attendu : seulement après trois déplacements'); }
+        s.answer(step, rnd() < 0.7, now, {});
+      }
+      assert.ok(served >= total, 'aucune question n’est perdue'); assert.equal(s.queue.length, 0);
+    }
+  }
+  assert.ok(moved > 0, 'des questions ont été déplacées'); assert.ok(defLeft / steps < 0.02, 'sens montrant un mot attendu : ' + defLeft + ' sur ' + steps);
+  // Découverte : la phrase retenue reste celle des écrans suivants tant que le mot est en boîte 1 (lead).
+  const led = buildActivity(d, boire, 1, () => 0.3, { force: 'cloze-type', vary: true, lead: 1 }); assert.match(led.cloze.text, /^Qu'est-ce que/); assert.deepEqual(led.rank, [1, 0]);
+  assert.match(buildActivity(d, boire, 1, () => 0.3, { force: 'cloze-type', vary: true, lead: 9 }).cloze.text, /^J'ai soif/, 'un rang impossible est ignoré');
+  // Positionnement : le mot dont le sens en contient un autre est prouvé après lui.
+  for (let k = 0; k < 40; k++) { const pl = new Placement(d, {}, [soif.id, boire.id, by('Payer').id], { rnd }), order = []; for (let st = pl.next(); st; st = pl.next()) { assert.equal(st.activity.echo, undefined); order.push(st.card.word); pl.answer(st, true); } assert.ok(order.indexOf('Boire') < order.indexOf('Avoir soif'), order.join(', ')); assert.equal(order.length, 3); }
+  // Prompts : la règle est dite à l'IA, dans le prompt de création, son contrôle final et le prompt de relecture.
+  for (const l of ['fr', 'en', 'es']) { const pr = buildPrompts({ lang: l, level: 'A2', topic: 'x', count: 20 }), text = Object.values(pr).filter(v => typeof v === 'string').join('\n');
+    assert.match(text, /7\. Ne donne pas la réponse d'une autre fiche\./); assert.match(text, /3 bis\. Réponse donnée par une autre fiche/); assert.match(text, /2 ter\. Aucune fiche ne donne la réponse d'une autre/); assert.match(text, /cette règle ne passe jamais avant le naturel/); }
+  for (const l of ['fr', 'en', 'es']) assert.ok(STR[l].auEchoAllDo, 'action du conseil en ' + l); assert.ok(STR.fr.auEchoAll);
+});
+
+// Relecture de sécurité du lot « Fuites entre fiches » : coût borné, pas de récursion, compteur de déplacements contrôlé.
+t('fuites : paquet forgé, longue file, compteur forgé', () => {
+  // « the » est un mot outil en anglais ; « thé » est un nom à apprendre en français.
+  assert.deepEqual(mentionFinder([{ id: 'the', word: 'Un thé' }], 'fr')('Il commande un thé au citron.'), ['the']);
+  assert.deepEqual(mentionFinder([{ id: 'the', word: 'The' }], 'en')('The cat is on the mat.'), []);
+  assert.deepEqual(demoDeck().cards.find(c => c.word === 'Commander').echoes.ex.flat().length + demoDeck().cards.find(c => c.word === 'Un thé').echoes.ex[0].length, 1, '« Il commande un thé » : la phrase de « Un thé » montre « Commander »');
+  // Paquet forgé : des mots tous semblables, de longs groupes répétés. La préparation reste proche de son coût d'avant le lot.
+  const rep = (x, len) => x.repeat(Math.ceil(len / x.length)).slice(0, len), sfx = i => i.toString(36).padStart(4, 'q').replace(/\d/g, x => 'ghijklmnop'[x]);
+  for (const [name, mk] of [['groupes répétés', i => ({ word: rep('abcde ', 66) + 'abcdefgh' + sfx(i) + rep('k', 100), definition: rep('abcde ', 500), examples: Array(6).fill(rep("l'abcde ", 300)), situation: rep('abcde ', 400) })],
+    ['mots semblables', i => ({ word: 'abcd' + rep(sfx(i), 30), definition: rep('abcdzzzzzz ', 500), examples: Array(6).fill(rep('abcdqqqg ', 300)), situation: rep('abcdqqqh ', 400) })]]) {
+    const cards = Array.from({ length: 60 }, (_, i) => mk(i)), find = mentionFinder(cards.map((c, i) => ({ id: 'c' + i, word: c.word, tail: true })), 'fr'), t0 = Date.now();
+    for (const c of cards) { for (const e of c.examples) find(e); find(c.definition, [], true); find(c.situation); }
+    assert.ok(Date.now() - t0 < 2000, name + ' : ' + (Date.now() - t0) + ' ms');
+  }
+  // Le budget épuisé, le repérage s'arrête sans erreur.
+  const greedy = mentionFinder(Array.from({ length: 40 }, (_, i) => ({ id: 'g' + i, word: 'abcd' + sfx(i) })), 'fr'); let last = null;
+  assert.ok(greedy('abcdqqqg').includes('g0'));
+  for (let i = 0; i < 520; i++) last = greedy(rep('abcdzzzz ', 700));
+  assert.deepEqual(greedy('abcdqqqg'), [], 'budget épuisé : plus rien n’est repéré'); assert.deepEqual(last, []);
+  // Longue file en étoile : toutes les définitions citent la même fiche, 300 révisions le même jour (2 000 essayées à la main : 0,2 s, sans erreur de pile). Ni pile épuisée ni attente.
+  const T0 = Date.UTC(2026, 10, 30, 9), w = i => 'bcdfghjklmnpqrstvwxz'[i % 20] + 'aeiou'[Math.floor(i / 20) % 5] + 'bcdfghjklmnpqrstvwxz'[Math.floor(i / 100) % 20] + 'aeiou'[Math.floor(i / 2000) % 5] + 'ntage', N = 300;
+  const star = prepare({ name: 'étoile (B1)', lang: 'fr', level: 'B1', cards: Array.from({ length: N }, (_, i) => ({ word: w(i), pos: 'nom', definition: 'Chose voisine de ' + w(i === N - 1 ? 0 : N - 1) + '.', examples: ['Voici ' + w(i) + ' ici.'] })) });
+  const P = Object.fromEntries(star.cards.map((c, i) => [c.id, st(2, T0 - 3 * 86400000 + i)]));
+  const s = new Session(star, P, { now: T0, plan: { fresh: 0, dueBy: T0 + 43200000 } }), t1 = Date.now(), first = s.next(T0);
+  assert.ok(first && first.card, 'la première question arrive'); assert.ok(Date.now() - t1 < 5000, 'sans attente : ' + (Date.now() - t1) + ' ms'); assert.equal(s.queue.length, N - 1);
+  // Compteur de déplacements forgé (une future reprise de séance) : jamais de boucle.
+  const d = demoDeck(), by = x => d.cards.find(c => c.word === x), soif = by('Avoir soif'), boire = by('Boire');
+  for (const moved of [NaN, 'x', '2', -5, -Infinity, 1e9, null, true, {}, []]) {
+    const q = new Session(d, {}, { now: T0, plan: { fresh: 0, dueBy: T0 } }); q.queue = [{ id: soif.id, kind: 'quiz', first: true, moved }, { id: boire.id, kind: 'quiz', first: true, moved }];
+    let k = 0; for (let stp = q.next(T0); stp; stp = q.next(T0)) { assert.ok(++k < 50, 'séance : ' + String(moved)); q.answer(stp, true, T0, {}); }
+    const pl = new Placement(d, {}, [soif.id, boire.id]); pl.queue.forEach(i => { i.moved = moved; });
+    k = 0; for (let stp = pl.next(); stp; stp = pl.next()) { assert.ok(++k < 50, 'positionnement : ' + String(moved)); pl.answer(stp, true); }
+  }
+  // Une fiche supprimée ne garde pas le champ calculé, et un champ « echoes » venu d'un fichier est toujours recalculé.
+  const f = prepare({ name: 'f (A2)', lang: 'fr', level: 'A2', cards: [{ word: 'Un café', definition: 'Boisson.', examples: ['Je bois un [café].'], echoes: { ex: 7, def: { length: 1e9 }, __proto__: { sit: ['x'] } } }], trash: [{ word: 'Un thé', echoes: 'x' }] });
+  assert.deepEqual(f.cards[0].echoes, { ex: [[]], def: [], sit: [] }); assert.equal(f.trash[0].echoes, undefined);
 });
 
 await Promise.all(pending);

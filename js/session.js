@@ -369,6 +369,32 @@ export const SELF = ['speak', 'sentence', 'recall'];
 // Ensuite les AUTRES phrases tournent, une par révision (turn = nombre de révisions déjà faites) : des contextes variés. La première
 // ne revient en tête que si le mot retombe en boîte 1. Rend les rangs des phrases, dans l'ordre où les montrer. Registre, section M.
 export const ANCHOR_BOX = 1;
+
+// ---------- Fuites entre fiches ----------
+// Règle du 29 novembre 2026 : une question ne doit jamais donner la réponse d'une autre. Ce qu'une fiche montre (une phrase,
+// son sens, sa situation) peut contenir le mot d'une autre fiche : deck.js le note dans card.echoes. Tant que cette autre
+// fiche attend encore une question dans la séance (avoid : ensemble d'identifiants), la séance :
+//   1. montre de préférence une phrase de la fiche qui ne contient aucun mot attendu (cleanFirst) ;
+//   2. s'il n'y en a pas, ou si c'est le sens lui-même qui contient ce mot, pose la question APRÈS celle du mot concerné
+//      (requeue), MOVES fois au plus par question : un mot raté revient deux fois, et deux fiches qui se citent l'une l'autre
+//      ne peuvent pas se renvoyer la balle sans fin.
+// Ce qui reste (deux fiches qui se citent, un mot raté qui revient) est compté dans stats.echo, pour pouvoir le mesurer.
+// Les propositions d'un choix ne sont pas concernées : elles montrent des mots sans leur sens.
+export const echoIn = (card, i, avoid) => (avoid && avoid.size ? (card.echoes?.ex?.[i] || []).filter(id => avoid.has(id)) : []);
+export function cleanFirst(card, order, avoid) {
+  if (!avoid || !avoid.size) return order;
+  const bad = i => echoIn(card, i, avoid).length > 0;
+  return [...order.filter(i => !bad(i)), ...order.filter(bad)];
+}
+const MOVES = 3, HOPS = 20;      // déplacements au plus par question ; questions déplacées au plus avant d'en montrer une
+const movedOf = item => (Number.isInteger(item.moved) && item.moved > 0 ? item.moved : 0);
+const AGAIN = Symbol('again');
+const pendingOf = (queue, except) => { const s = new Set(); for (const i of queue) if (i.kind === 'quiz' && i.id !== except) s.add(i.id); return s; };
+// Repose la question juste après la prochaine question de chaque mot qu'elle montrerait.
+function requeue(queue, item, ids) {
+  const at = Math.max(-1, ...ids.map(id => queue.findIndex(i => i.kind === 'quiz' && i.id === id)));
+  queue.splice(at + 1, 0, { ...item, moved: movedOf(item) + 1 });
+}
 export function exampleOrder(card, box, turn = 0) {
   const n = (card.examples || []).length, all = Array.from({ length: n }, (_, i) => i);
   if (n < 2 || !(box > ANCHOR_BOX)) return all;      // une boîte illisible vaut la boîte 1 : on ancre
@@ -381,7 +407,7 @@ export function exampleOrder(card, box, turn = 0) {
 // opts.help : aide maximale à l'écriture (rattrapage). opts.gate : impose le rappel de tête (aperçu des exercices).
 // opts.initials : premier rattrapage d'une expression de plusieurs mots ; l'aide donne l'initiale de chaque mot, et la
 // réussite est alors comptée comme aidée (activity.aided).
-export function buildActivity(deck, card, box, rnd = Math.random, { force = null, prefer = [], contrast = null, help = false, gate = false, initials = false, audio = false, vary = false, turn = 0, mixed = false } = {}) {
+export function buildActivity(deck, card, box, rnd = Math.random, { force = null, prefer = [], contrast = null, help = false, gate = false, initials = false, audio = false, vary = false, turn = 0, mixed = false, avoid = null, lead = null } = {}) {
   const mean = c => meaning(c, deck.help), L = spec(deck), lures = L.options - 1;
   const holds = takesHolder(kindOf(card, deck.lang));
   const typable = c => c && !c.multi && c.n <= 3 && !!visible(c.answer), discontinuous = /…|\.\.\./.test(card.word);
@@ -393,7 +419,13 @@ export function buildActivity(deck, card, box, rnd = Math.random, { force = null
   const whole = c => kindOf(card, deck.lang) !== 'verbe prépositionnel' || c.n >= words;
   const first = card.clozes.find(c => card.examples[0] && c.text === apos(card.examples[0]));      // phrase à trous du premier exemple
   // Ordre des phrases pour cette rencontre. En séance, il suit le nombre de révisions ; ailleurs (défi, aperçu), le départ est tiré au sort.
-  const exs = card.examples.map(apos), rank = exampleOrder(card, box, vary ? turn : card.clozes.length ? Math.floor(rnd() * exs.length) : 0);
+  // lead : la phrase montrée à la découverte quand ce n'était pas la première (elle en contenait un mot attendu) ; tant que
+  // le mot est en boîte 1, elle reste la phrase de tous les écrans. avoid : les fiches qui attendent encore une question ;
+  // une phrase qui contient le mot de l'une d'elles passe après les autres (voir « Fuites entre fiches »).
+  const exs = card.examples.map(apos), base = exampleOrder(card, box, vary ? turn : card.clozes.length ? Math.floor(rnd() * exs.length) : 0);
+  const led = box <= ANCHOR_BOX && Number.isInteger(lead) && base.includes(lead) ? [lead, ...base.filter(i => i !== lead)] : base;
+  const rank = cleanFirst(card, led, avoid), bad = i => echoIn(card, i, avoid).length > 0, idxOf = c => (c ? exs.indexOf(c.text) : -1);
+  const awaited = ids => (avoid && avoid.size ? (ids || []).filter(id => avoid.has(id)) : []);
   const turnClozes = rank.map(i => card.clozes.find(c => c.text === exs[i])).filter(Boolean), cl = turnClozes[0] || null;
   const surface = d => (d.clozes.length ? lowerFirst(pick(d.clozes, rnd).answer, d.word) : null);
   // Forme d'un mot piège pour le trou d'une phrase. Si la réponse est le mot à sa forme de base (« embaucher », « cow »),
@@ -461,7 +493,7 @@ export function buildActivity(deck, card, box, rnd = Math.random, { force = null
     },
     // Phrase libre : l'étudiant compose une phrase avec le mot, puis la compare aux phrases modèles.
     sentence: () => {
-      const models = card.examples.slice(0, 5).map(apos);
+      const five = card.examples.slice(0, 5).map((_, i) => i), clean = five.filter(i => !bad(i)), models = (clean.length ? clean : five).map(i => exs[i]);
       return models.length ? { answer: card.bare, models, modelClozes: models.map(m => card.clozes.find(c => c.text === m) || null), self: true } : null;
     },
     'qcm-rev': () => choice(one(card), distractors(deck, card, lures, rnd, one, prefer, { form: true, mixed, sense: mean })),
@@ -473,13 +505,13 @@ export function buildActivity(deck, card, box, rnd = Math.random, { force = null
       const own = first ? [...new Set((card.distractors || []).map(fit))].filter(w => w && w.toLowerCase() !== first.answer.toLowerCase() && w.trim().split(/\s+/).length === first.answer.trim().split(/\s+/).length && (!tightGap(first, deck.lang) || startOf(w, deck.lang) === startOf(first.answer, deck.lang))).slice(0, lures) : [];
       // « Adjectif ou nom + préposition », expression : aucun choix, même avec des mots pièges écrits pour la fiche. Verbe prépositionnel :
       // un trou qui ne prend que le verbe laisse la préposition dans la phrase, et elle désigne la réponse (« Il ___ des soldes. »).
-      const c = own.length ? first : cl; if (!c || !choosable(kindOf(card, deck.lang)) || !whole(c)) return null;
+      const c = own.length && (!bad(0) || !cl || bad(idxOf(cl))) ? first : cl; if (!c || !choosable(kindOf(card, deck.lang)) || !whole(c)) return null;
       const answer = lowerFirst(c.answer, card.word), mine = shuffle(own, rnd).map(text => ({ text }));
       const rest = distractors(deck, card, lures, rnd, d => (d.id === card.id ? answer : formFor(answer, d)), prefer, { form: true, strict: tightGap(c, deck.lang), gender: kindOf(card, deck.lang) === 'nom' && genderGap(c, deck.lang), number: kindOf(card, deck.lang) === 'nom', mixed, sense: mean }).filter(d => !own.includes(d.text));
       return choice(answer, [...mine, ...rest].slice(0, lures), { cloze: c });
     },
     'cloze-type': () => written(turnClozes.find(c => typable(c) && whole(c))),
-    'situation-type': () => (card.situation ? written(first, { situation: card.situation }) : null),
+    'situation-type': () => (card.situation && !bad(0) && !awaited(card.echoes?.sit).length ? written(first, { situation: card.situation }) : null),
     type: () => (discontinuous || isNumber(card.definition) ? null : (v => (v.length ? { answer: form ? form.text : card.word, accepted: v, hint: hint(v[0]), ...asked, gender: sex, kind, art: wantsArticle(v) } : null))(variants(form ? form.text : card.word, holds).filter(visible))),
     order: () => {
       for (const text of rank.map(i => exs[i])) {
@@ -494,10 +526,18 @@ export function buildActivity(deck, card, box, rnd = Math.random, { force = null
       }
       return null;
     },
-    situation: () => (card.situation && card.examples[0]
+    situation: () => (card.situation && card.examples[0] && !bad(0) && !awaited(card.echoes?.sit).length
       ? (ds => (ds.length === 2 ? choice(card.examples[0], ds, { situation: card.situation }) : null))(distractors(deck, card, 2, rnd, d => d.examples[0], prefer, { mixed }))
       : null),
     number: () => (isNumber(card.definition) ? { answer: card.definition.trim(), accepted: [card.definition.trim()] } : null),
+  };
+  // Mots attendus que cette activité montrerait malgré tout : dans la phrase retenue, dans le sens (affiché dans la question
+  // ou dans le retour, quelle que soit la forme) ou dans la situation. La séance s'en sert pour déplacer la question.
+  const left = (type, a) => {
+    if (!avoid || !avoid.size) return {};
+    const shown = a.cloze ? [idxOf(a.cloze)] : a.model ? [exs.indexOf(a.model)] : a.models ? a.models.map(m => exs.indexOf(m)) : type === 'order' ? [exs.indexOf(a.answer)] : [];
+    const ids = [...new Set([...shown.flatMap(i => echoIn(card, i, avoid)), ...awaited(card.definition ? card.echoes?.def : []), ...(a.situation ? awaited(card.echoes?.sit) : [])])];
+    return ids.length ? { echo: ids } : {};
   };
   const alt = vary && (hashInt(card.id) + box + turn) % 2 === 0;     // vary : la session fait alterner les formes ; sinon l'échelle écrite seule
   for (const type of [force, ...ladder(deck, card, box, { audio, alt })]) {
@@ -505,15 +545,15 @@ export function buildActivity(deck, card, box, rnd = Math.random, { force = null
     if (!a) continue;
     // gated : l'étudiant cherche d'abord la réponse de tête, les choix n'apparaissent qu'ensuite.
     const gated = !!a.options && type !== 'qcm' && type !== 'situation' && type !== 'listen' && (gate || (!contrast && box >= 2 && !force));
-    return { type, cardId: card.id, gated, rank, ...a, ...(a.accepted && byInitials(a.accepted[0]) ? { aided: true } : {}) };
+    return { type, cardId: card.id, gated, rank, ...a, ...(a.accepted && byInitials(a.accepted[0]) ? { aided: true } : {}), ...left(type, a) };
   }
   // Aucune forme de l'échelle n'est possible en respectant la règle des catégories (fiche seule de sa catégorie) :
   // plutôt que de mêler les catégories, on demande d'écrire le mot (phrase à trou, sinon le mot d'après son sens).
-  if (!mixed) for (const type of ['cloze-type', 'type']) { const a = make[type]?.(); if (a) return { type, cardId: card.id, gated: false, rank, ...a, ...(a.accepted && byInitials(a.accepted[0]) ? { aided: true } : {}) }; }
+  if (!mixed) for (const type of ['cloze-type', 'type']) { const a = make[type]?.(); if (a) return { type, cardId: card.id, gated: false, rank, ...a, ...(a.accepted && byInitials(a.accepted[0]) ? { aided: true } : {}), ...left(type, a) }; }
   // Dernier recours, quand rien ne peut être choisi ni écrit (fiche seule de sa catégorie, sans phrase, mot en deux parties) :
   // un rappel de tête. L'étudiant retrouve le mot d'après son sens, le découvre, puis se juge. Aucune catégorie n'est mêlée
   // et aucune fiche ne reste sans exercice.
-  return { type: 'recall', cardId: card.id, gated: false, rank, answer: card.bare, self: true };
+  return { type: 'recall', cardId: card.id, gated: false, rank, answer: card.bare, self: true, ...left('recall', {}) };
 }
 
 // Tableau d'association (mots et sens) et banque de mots : formes à plusieurs fiches, sans effet sur les boîtes.
@@ -554,8 +594,8 @@ export class Session {
     // choisit d'abord le mot (reconnaître sa forme), puis l'écrit un peu plus loin dans la séance avec la première lettre
     // et la longueur : c'est cette réponse écrite qui compte. À partir de A2, il écrit tout de suite.
     this.ease = this.noIntro && deck.level === 'A1';
-    this.stats = { answered: 0, ok: 0, fresh: 0, up: [], again: [], herd: [], streak: 0, best: 0 };
-    this.served = 0; this.today = []; this.tamed = []; this.waiting = new Set();
+    this.stats = { answered: 0, ok: 0, fresh: 0, up: [], again: [], herd: [], streak: 0, best: 0, echo: 0 };
+    this.served = 0; this.today = []; this.tamed = []; this.waiting = new Set(); this.lead = Object.create(null);
     const also = new Set(plan?.also || []), chunk = plan?.chunk || null;
     const due = deck.cards.filter(c => isDue(progress[c.id], plan ? plan.dueBy : now) || (also.has(c.id) && !isNew(progress[c.id])))
       .sort((a, b) => (progress[a.id].fsrs?.due ?? 0) - (progress[b.id].fsrs?.due ?? 0)).slice(0, chunk ? Math.max(0, chunk.rev) : Infinity);
@@ -586,7 +626,11 @@ export class Session {
   }
 
   // Prochaine étape, ou null quand la session est finie. Passé la durée choisie, on n'introduit plus rien.
+  // Une boucle, pas une récursion : sur une très longue file, des déplacements en chaîne ne doivent pas épuiser la pile.
   next(now = Date.now()) {
+    for (let hops = 0; ; hops++) { const step = this.take(now, hops < HOPS); if (step !== AGAIN) return step; }
+  }
+  take(now, canMove) {
     if (now > this.endAt) {
       const unseen = new Set(this.queue.filter(i => i.kind === 'intro').map(i => i.id));
       this.queue = this.queue.filter(i => i.retry && !i.bonus && !unseen.has(i.id));
@@ -605,18 +649,34 @@ export class Session {
       if (ids.length >= 3) item = { kind: 'match', ids };
     }
     if (!item) return null;
-    this.served++;
-    if (item.kind === 'match') return { item, ...matchStep(this.deck, item.ids, this.rnd) };
-    const card = this.deck.byId[item.id];
+    if (item.kind === 'match') { this.served++; return { item, ...matchStep(this.deck, item.ids, this.rnd) }; }
+    const card = this.deck.byId[item.id], avoid = this.pending(card.id);
     if (item.kind === 'intro') {
+      this.served++;
       this.progress[card.id] = { seen: true, box: 1, born: now };
       this.stats.fresh++;
-      return { item, card, intro: true };
+      // Découverte : la première phrase, sauf si elle contient un mot qui attend une question et qu'une autre n'en contient pas.
+      const ex = cleanFirst(card, card.examples.map((_, i) => i), avoid)[0] ?? 0;
+      if (ex) this.lead[card.id] = ex;
+      if (echoIn(card, ex, avoid).length || (card.definition && (card.echoes?.def || []).some(id => avoid.has(id)))) this.stats.echo++;
+      return { item, card, intro: true, ex };
     }
     // Si l'étudiant a dit qu'il ne pouvait pas écouter, une forme d'écoute imposée (rattrapage) redevient une forme écrite.
     const force = !this.audio && ['listen', 'listen-type', 'speak'].includes(item.force) ? null : item.force;
-    return { item, card, activity: buildActivity(this.deck, card, boxOf(this.progress[card.id]) || 1, this.rnd, { force, prefer: this.today, contrast: item.contrast, help: item.help, gate: item.gate, initials: item.initials, audio: this.audio, vary: true, turn: this.progress[card.id]?.fsrs?.reps || 0 }) };
+    // Le sens de la fiche contient un mot attendu : aucune forme de question ne l'évite. Inutile de construire l'activité
+    // pour le savoir (sur une très longue file, c'est cette construction répétée qui ferait attendre).
+    const inDef = canMove && movedOf(item) < MOVES && card.definition ? (card.echoes?.def || []).filter(id => avoid.has(id)) : [];
+    if (inDef.length) { requeue(this.queue, item, inDef); return AGAIN; }
+    const activity = buildActivity(this.deck, card, boxOf(this.progress[card.id]) || 1, this.rnd, { force, prefer: this.today, contrast: item.contrast, help: item.help, gate: item.gate, initials: item.initials, audio: this.audio, vary: true, turn: this.progress[card.id]?.fsrs?.reps || 0, avoid, lead: this.lead[card.id] });
+    // Cette question montrerait le mot d'une fiche qui attend la sienne : elle passe après (voir « Fuites entre fiches »).
+    if (activity.echo && canMove && movedOf(item) < MOVES) { requeue(this.queue, item, activity.echo); return AGAIN; }
+    if (activity.echo) this.stats.echo++;
+    this.served++;
+    return { item, card, activity };
   }
+
+  // Fiches qui attendent encore une question dans cette séance (sauf celle qu'on montre) : leur mot ne doit pas être donné.
+  pending(except) { return pendingOf(this.queue, except); }
 
   // Enregistre une réponse. Seule la première réponse du jour compte pour FSRS ; les rattrapages non.
   // Un mot découvert aujourd'hui ne monte en boîte 2 qu'après deux réussites de formes différentes (choisir le sens,
@@ -682,11 +742,14 @@ export class Placement {
     this.total = this.queue.length;
   }
   next() {
+    let hops = 0;
     for (let item = this.queue.shift(); item; item = this.queue.shift()) {
-      const card = this.deck.byId[item.id], activity = buildActivity(this.deck, card, 5, this.rnd, { force: 'type' });
-      if (activity?.type !== 'type') { this.stats.later.push(card.id); continue; }      // pas de preuve écrite possible : le mot s'apprendra avec les autres
+      const card = this.deck.byId[item.id], activity = buildActivity(this.deck, card, 5, this.rnd, { force: 'type', avoid: pendingOf(this.queue, item.id) });
+      if (activity?.type !== 'type') { this.stats.later.push(card.id); continue; }
+      if (activity.echo && movedOf(item) < MOVES && ++hops <= HOPS) { requeue(this.queue, item, activity.echo); continue; }      // son sens contient un mot qui reste à prouver : après lui      // pas de preuve écrite possible : le mot s'apprendra avec les autres
       this.served++;
-      return { item, card, activity: { ...activity, hint: '' } };
+      const { echo, ...shown } = activity;
+      return { item, card, activity: { ...shown, hint: '' } };
     }
     return null;
   }
