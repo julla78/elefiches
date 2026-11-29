@@ -650,12 +650,15 @@ function planView() {
       <p class="pacenote">${t('plNote_' + o.pace)}</p>
       ${!plan && o.total > d.days ? `<p class="pacenote">${t('plReady', d.days, pctOf(o.seen), pctOf(o.again))}</p>` : ''}
       <button class="${o.pace === 'mid' ? 'primary' : 'secondary'}" data-action="pace" data-pace="${o.pace}">${t('plPick', t('pace_' + o.pace))}</button></article>`;
-  // « Quand feras-tu ta séance ? » : décider à l'avance du moment aide à tenir un but (Gollwitzer et Sheeran 2006). Un
-  // geste, facultatif, au premier choix seulement ; la réponse règle l'heure du rappel d'agenda déjà présent dans l'appli.
-  // Elle ne touche jamais aux jours, que l'étudiant coche dans « Rappels » : la phrase « Noté… » dit ce qui est enregistré.
-  const moment = plan ? '' : `<section class="moment card"><h2>${t('plMomQ')}</h2>
-      <div class="seg" role="group" aria-label="${esc(t('plMomQ'))}">${MOMENTS.map(([v, k]) => `<button type="button" data-action="moment" data-v="${v}" aria-pressed="${!!S.momentSet && S.remind.time === v}">${t(k)}</button>`).join('')}</div>
-      ${S.momentSet ? `<p class="pacenote">${t(myDays().length === 7 ? 'plMomOk' : 'plMomOkSome', esc(S.remind.time))} <button class="link" data-action="remind">${ICON.cal} ${t('remAdd')}</button></p>` : `<p class="pacenote">${t('plMomHint')}</p>`}</section>`;
+  // « Quand feras-tu ta séance ? » : décider à l'avance du moment aide à tenir un but (Gollwitzer et Sheeran 2006).
+  // Depuis le lot « Accueil et plan » (décisions du 29 novembre 2026) : l'heure ET les jours se règlent ici, à tout
+  // moment (toucher la piste de la carte rouvre cet écran), avec les mêmes contrôles que le volet des listes sans plan :
+  // le champ d'heure, les sept pastilles, le bouton d'agenda. Aucune phrase ne redit ce que ces contrôles montrent.
+  const moment = `<section class="moment card"><h2>${t('plMomQ')}</h2>
+      <div class="timerow"><label for="remtime">${t('remTime')}</label><input id="remtime" type="time" data-remind="time" value="${esc(S.remind.time)}"></div>
+      ${dayPills(`aria-label="${esc(t('remDays'))}"`)}
+      ${myDays().length < 7 ? `<p class="pacenote">${t('remAdvPlan')}</p>` : ''}
+      <div class="stack"><button class="secondary" data-action="remind">${ICON.cal} ${t('remAdd')}</button></div></section>`;
   // « J'ai moins de jours » : l'étudiant dit ses jours, l'appli répond ce qui sera prêt, sans rien embellir.
   const dNow = plan ? Math.max(0, dayIndex(plan.start, now)) : 0, n = Math.round(Math.min(d.days, Math.max(0, S.ownDays || 0)));
   const own = !n ? `<p class="ownlink"><button class="link" data-action="own-open">${t('plOwnLink')}</button></p>` : (o => `<section class="card ownbox"><h2>${t('plOwnQ')}</h2>
@@ -675,7 +678,8 @@ function planView() {
     <p class="pacenote">${t('plFoot')}</p>
     ${others ? `<p class="pacenote">${t('plOthers', others)}</p>` : ''}`;
 }
-const MOMENTS = [['08:00', 'plMomAM'], ['12:30', 'plMomNoon'], ['19:00', 'plMomPM']];
+// Les sept pastilles de jours : les mêmes dans « Ton plan » et dans le volet de l'accueil des listes sans plan.
+const dayPills = attr => `<div class="days" role="group" ${attr}>${WEEK.map((d, i) => `<button type="button" data-action="rem-day" data-v="${d}" aria-pressed="${myDays().includes(d)}" aria-label="${esc(t('dayNames')[i])}">${t('dayInitials')[i]}</button>`).join('')}</div>`;
 // Sur la carte (design du 27 novembre) : les trois pas restent visibles, chacun avec son pictogramme d'allure et son nom.
 // Dessous, une seule piste d'empreintes, une par jour du plan : jours faits en plein, jour en cours plus gros, jours à
 // venir en contour. Toucher un pas le choisit ; toucher la piste ouvre « Ton plan ». Aucune minute ici.
@@ -833,14 +837,14 @@ function home() {
       ${S.decks.filter(d => !planned(d) && started(d.id)).map(d => `<p class="resetrow">${resetLink(d, esc(t('resetOf', d.name)))}</p>`).join('')}
     </details>
     ${backupView()}
-    <details class="card settings remind" data-k="rem"><summary>${ICON.bell} ${t('remTitle')}</summary>
+    ${S.decks.some(planned) ? '' : `<details class="card settings remind" data-k="rem"><summary>${ICON.bell} ${t('remTitle')}</summary>
       <p class="sethint">${t('remIntro')}</p>
       <div class="setrow"><label for="remtime">${t('remTime')}</label><input id="remtime" type="time" data-remind="time" value="${esc(S.remind.time)}"></div>
-      <div class="setrow"><span id="remdays">${t('remDays')}</span><div class="days" role="group" aria-labelledby="remdays">${WEEK.map((d, i) => `<button type="button" data-action="rem-day" data-v="${d}" aria-pressed="${myDays().includes(d)}" aria-label="${esc(t('dayNames')[i])}">${t('dayInitials')[i]}</button>`).join('')}</div></div>
-      <p class="sethint">${t(S.decks.some(planned) ? 'remAdvPlan' : 'remAdvFree')}</p>
+      <div class="setrow"><span id="remdays">${t('remDays')}</span>${dayPills('aria-labelledby="remdays"')}</div>
+      <p class="sethint">${t('remAdvFree')}</p>
       <div class="stack"><button class="secondary" data-action="remind">${ICON.cal} ${t('remAdd')}</button></div>
       <p class="sethint">${t('remHint')}</p>
-    </details>
+    </details>`}
     <label class="toolrow filelabel">${ICON.open} ${t('openPacket')}<input type="file" class="vh" data-file="packet" accept=".json,.zip,.apkg,application/json,application/zip"></label>
     </section>
     <p class="footlinks">${TEACHER ? `<button class="link" data-action="teacher">${t('teacher')}</button>` : ''}<button class="link" data-action="privacy">${t('pvLink')}</button></p>`;
@@ -2021,8 +2025,6 @@ app.addEventListener('click', e => {
     S.ownDays = action === 'own-open' ? Math.min(d.days, 3) : Math.min(d.days, Math.max(1, (S.ownDays || 1) + (b.dataset.v === '1' ? 1 : -1)));
     render(); app.querySelector(action === 'own-open' ? '.ownbox .stepper button:not([disabled])' : `.ownbox [data-action=own-step][data-v="${b.dataset.v === '1' ? '1' : '-1'}"]:not([disabled]), .ownbox .stepper button:not([disabled])`)?.focus();
   }
-  else if (action === 'moment') { const m = MOMENTS.find(x => x[0] === b.dataset.v); if (!m || S.view !== 'plan') return; S.remind = { ...S.remind, time: m[0] }; S.momentSet = true;      // l'heure seule : les jours se cochent dans « Rappels »
-    saveSettings(); render(); app.querySelector(`[data-action=moment][data-v="${m[0]}"]`)?.focus(); }
   else if (action === 'place') openPlace(id);
   else if (action === 'place-pick') {      // cocher un mot : sans redessiner l'écran, pour ne perdre ni la place ni le focus
     const d = S.view === 'place' ? S.decks.find(x => x.id === S.placeId) : null, cid = b.dataset.card; if (!d || !Object.hasOwn(d.byId, cid) || !isNew(S.progress[d.id]?.[cid])) return;
@@ -2036,7 +2038,7 @@ app.addEventListener('click', e => {
   else if (action === 'offer') { if ((S.view || 'home') === 'home') setSmall(id, b.dataset.v === 'yes', true); }
   else if (action === 'small') { const pl = S.progress[id]?._plan; if ((S.view || 'home') === 'home' && pl && (pl.offer || pl.small) && S.decks.some(x => x.id === id && planned(x))) setSmall(id, b.dataset.v === 'on'); }
   else if (action === 'plan-keep') keepPlan(id, b.dataset.v, +b.dataset.k);
-  else if (action === 'rem-day') { if ((S.view || 'home') !== 'home') return; S.remind = { ...S.remind, days: toggleDay(myDays(), b.dataset.v) }; saveSettings(); render(); app.querySelector(`[data-action=rem-day][data-v="${CSS.escape(String(b.dataset.v))}"]`)?.focus({ preventScroll: true }); }
+  else if (action === 'rem-day') { if (!['home', 'plan'].includes(S.view || 'home')) return; S.remind = { ...S.remind, days: toggleDay(myDays(), b.dataset.v) }; saveSettings(); render(); app.querySelector(`[data-action=rem-day][data-v="${CSS.escape(String(b.dataset.v))}"]`)?.focus({ preventScroll: true }); }
   else if (action === 'next') { if (held()) return; if (S.feedback?.shownAt && S.session && !S.session.challenge) addStay(S.measure, Date.now() - S.feedback.shownAt); advance(); }      // après une erreur, la bonne réponse reste au moins trois secondes
   else if (action === 'home' || action === 'quit') { stopRace(); dropRecording(); if (S.session) { saveProgress(S.session.deck.id); if (!S.session.challenge) saveMeasure(); } S.stepAt = 0; S.view = 'home'; S.session = null; window.scrollTo?.(0, 0); render(); }
   else if (action === 'teacher') { if (!TEACHER) return; if (S.session) S.session = null; S.view = 'teacher'; S.notice = null; S.confirmDel = null; window.scrollTo?.(0, 0); render(); }

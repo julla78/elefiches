@@ -478,6 +478,12 @@ with sync_playwright() as p:
     page.click('.done [data-action=home]')
     # rappel : un fichier d'agenda
     page.click('details.remind summary'); page.fill('input[data-remind=time]', '07:45'); page.keyboard.press('Tab')
+    assert re.sub(r'\s+', ' ', page.inner_text('details.remind summary').replace('\u00a0', ' ')).strip() == 'Quand feras-tu ta séance ?', 'sans plan, le volet porte le même nom que le bloc de « Ton plan »'
+    assert page.evaluate("getComputedStyle(document.querySelector('#remtime')).borderTopColor") == 'rgb(133, 128, 143)', 'bord du champ à 3 de contraste au moins'
+    assert page.locator('details.remind .days [data-action=rem-day]').count() == 7 and 'Conseillé : au moins un jour sur deux.' in page.inner_text('details.remind')
+    _was = page.locator('details.remind .days [aria-pressed=true]').count(); page.click('details.remind .days [data-v=SA]')
+    assert page.locator('details.remind[open]').count() == 1 and page.locator('details.remind .days [aria-pressed=true]').count() != _was, 'le volet reste ouvert quand on change les jours'
+    page.click('details.remind .days [data-v=SA]')
     with page.expect_download() as dl: page.click('[data-action=remind]')
     ics = open(dl.value.path(), encoding='utf-8').read(); assert dl.value.suggested_filename.endswith('.ics') and 'T074500' in ics and 'BEGIN:VALARM' in ics, ics[:300]
     assert '\u00a0' not in ics, 'le fichier d’agenda repart avec des espaces simples (lot 2b)'

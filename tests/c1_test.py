@@ -27,26 +27,27 @@ with sync_playwright() as p:
     b = p.chromium.launch(); c = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, locale='fr-FR'); page = c.new_page()
     errs = []; page.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None); page.on('pageerror', lambda e: errs.append(str(e)))
 
-    # ---- 1. Rappels : une seule vérité.
+    # ---- 1. Rappels : une seule vérité, et un seul endroit dès qu'une liste a un plan (lot « Accueil et plan »).
     page.goto(url); page.wait_for_selector('.deck')
-    page.evaluate("document.querySelector('details[data-k=rem]').open = true")
-    assert page.locator('.days [data-action=rem-day]').count() == 7, 'sept pastilles de jours'
-    assert page.locator('.days [data-action=rem-day][aria-pressed=true]').count() == 7, 'avec un plan : les sept jours cochés'
-    page.locator('details[data-k=rem]').screenshot(path=f'{out}/c1-1-rappels-sept-jours.png')
+    assert page.locator('details[data-k=rem]').count() == 0, 'avec un plan, le volet de l’accueil disparaît'
     page.click('.deck [data-action=place]'); page.wait_for_selector('.placelist'); page.click('[data-action=place-skip]'); page.wait_for_selector('.paces')
-    page.click('[data-action=moment][data-v="19:00"]'); page.wait_for_selector('.moment .pacenote [data-action=remind]')
-    note = flat(page.inner_text('.moment .pacenote')); assert note.startswith('Noté : chaque jour vers 19:00.'), note
-    page.screenshot(path=f'{out}/c1-1-moment-chaque-jour.png')
-    page.goto(url); page.wait_for_selector('.deck'); page.evaluate("document.querySelector('details[data-k=rem]').open = true")
-    assert page.input_value('#remtime') == '19:00', 'l’heure choisie dans « Ton plan » est celle du volet « Rappels »'
-    page.click('.days [data-action=rem-day][data-v=SA]'); page.click('.days [data-action=rem-day][data-v=SU]')
-    assert page.evaluate(f"{S}.remind.days") == ['MO', 'TU', 'WE', 'TH', 'FR']
+    assert page.locator('.moment .days [data-action=rem-day]').count() == 7, 'sept pastilles de jours dans « Ton plan »'
+    assert page.locator('.moment .days [data-action=rem-day][aria-pressed=true]').count() == 7, 'avec un plan : les sept jours cochés'
+    assert 'Conseillé avec ton plan' not in page.inner_text('.moment'), 'sept jours cochés : aucun conseil à l’écran'
+    assert page.input_value('.moment #remtime') == '18:00' and page.locator('.moment [data-action=remind]').count() == 1 and not page.locator('[data-action=moment]').count()
+    page.fill('.moment #remtime', '21:15'); page.dispatch_event('.moment #remtime', 'change')
+    assert page.evaluate(f"{S}.remind.time") == '21:15', 'toute heure se règle, comme dans l’ancien volet'
+    page.locator('.moment').screenshot(path=f'{out}/c1-1-moment-chaque-jour.png')
+    page.click('.moment .days [data-v=SA]'); page.click('.moment .days [data-v=SU]')
+    assert page.evaluate(f"{S}.remind.days") == ['MO', 'TU', 'WE', 'TH', 'FR'] and page.input_value('.moment #remtime') == '21:15', 'cocher un jour ne touche pas à l’heure'
+    assert page.evaluate("document.activeElement?.dataset.v") == 'SU', 'la touche active reste sur le jour touché'
+    assert 'Conseillé avec ton plan : chaque jour.' in flat(page.inner_text('.moment')) and 'Noté' not in page.inner_text('.moment') and 'Rappels' not in page.inner_text('.moment')
+    page.locator('.moment').screenshot(path=f'{out}/c1-1-moment-jours-coches.png')
+    with page.expect_download() as dl: page.click('.moment [data-action=remind]')
+    ics = open(dl.value.path(), encoding='utf-8').read(); assert 'T211500' in ics and 'BYDAY=MO,TU,WE,TH,FR' in ics, ics[:400]
+    page.goto('about:blank'); page.goto(url); page.wait_for_selector('.deck')
     page.click('.deck [data-action=place]'); page.wait_for_selector('.placelist'); page.click('[data-action=place-skip]'); page.wait_for_selector('.paces')
-    page.click('[data-action=moment][data-v="08:00"]'); page.wait_for_timeout(80)
-    assert page.evaluate(f"{S}.remind.days") == ['MO', 'TU', 'WE', 'TH', 'FR'], 'le choix du moment ne touche plus aux jours'
-    assert page.evaluate(f"{S}.remind.time") == '08:00'
-    note = flat(page.inner_text('.moment .pacenote')); assert 'chaque jour' not in note and note.startswith('Noté : vers 08:00, les jours cochés dans « Rappels ».'), note
-    page.screenshot(path=f'{out}/c1-1-moment-jours-coches.png')
+    assert page.input_value('.moment #remtime') == '21:15' and page.locator('.moment .days [aria-pressed=true]').count() == 5, 'heure et jours retrouvés au rechargement'
 
     # ---- 2. Fiche de découverte : « Aussi auxiliaire ».
     page.click('[data-action=pace][data-pace=mid]'); page.wait_for_selector('.intro')

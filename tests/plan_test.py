@@ -135,9 +135,9 @@ with sync_playwright() as p:
     assert 'Au bout des 6 jours conseillés' in page.locator('.pace').nth(0).inner_text().replace(' ', ' '), 'le pas lent dit ce qui sera prêt au bout des jours conseillés'
     assert 'sans lui, les mots ne seront pas sus' in txt('.banner.say') and not page.is_visible('.planlead.why')
     page.click('details.why summary'); assert 'tu auras vu tous les mots au moins une fois' in txt('.planlead.why'); page.click('details.why summary')
-    assert 'Quand feras-tu ta séance ?' in txt('.moment') and not page.locator('.moment [aria-pressed=true]').count()
-    page.click('[data-action=moment][data-v="19:00"]'); page.wait_for_selector('.moment [aria-pressed=true]')
-    assert kv('settings')['remind'] == {'time': '19:00', 'days': 'daily'} and 'chaque jour vers 19:00' in txt('.moment') and page.locator('.moment [data-action=remind]').count() == 1
+    assert 'Quand feras-tu ta séance ?' in txt('.moment') and page.input_value('.moment #remtime') == '18:00' and page.locator('.moment .days [aria-pressed=true]').count() == 7 and not page.locator('.moment .seg').count()
+    page.fill('.moment #remtime', '19:00'); page.dispatch_event('.moment #remtime', 'change')
+    assert kv('settings')['remind'] == {'time': '19:00', 'days': 'daily'} and 'Noté' not in txt('.moment') and page.locator('.moment [data-action=remind]').count() == 1
     page.click('[data-action=own-open]'); page.wait_for_selector('.ownbox'); assert 'Jours : 3' in txt('.ownn') and '%' in txt('.ownsays') and 'min par jour' in txt('.ownsays')
     page.click('[data-action=own-step][data-v="-1"]'); page.click('[data-action=own-step][data-v="-1"]'); assert 'Jours : 1' in txt('.ownn') and page.locator('[data-action=own-step][data-v="-1"]').is_disabled()
     one_day = txt('.ownsays'); assert 'rappelés un autre jour que celui de leur découverte 0 %' in one_day and 'Un mot vu un seul jour' in txt('.ownbox'), one_day      # annonce honnête : en un jour, aucun rappel espacé
@@ -188,7 +188,7 @@ with sync_playwright() as p:
 
     # 6. Interface étudiant : le plan y est, l'espace enseignant n'y est pas.
     page.goto(student); page.wait_for_selector('.deck .rest'); assert page.locator('.planline').count() == 1 and not page.locator('[data-action=teacher]').count()
-    page.click('[data-action=rules]'); rules = page.inner_text('#app'); assert 'Trois pattes, trois rythmes' in rules.replace('\u00a0', ' ') and 'Le dernier jour, tu revois tout' in rules and 'peut revenir le jour même' in rules and page.locator('.rulelist li').count() == 8; page.click('[data-action=home]')
+    page.click('[data-action=rules]'); rules = page.inner_text('#app'); assert 'Trois pattes, trois rythmes' in rules.replace('\u00a0', ' ') and 'Le dernier jour, tu revois tout' in rules and 'peut revenir le jour même' in rules and page.locator('.rulelist li').count() == 9 and 'Touche ton troupeau pour revoir tes mots.' in rules and 'Touche les empreintes pour changer ton pas, tes jours ou ton heure.' in rules; page.click('[data-action=home]')
     page.click('[data-action=privacy]'); assert 'Ta vitesse et tes réussites' in page.inner_text('#app')
 
     # 7. Le temps avance (mode essai de l'enseignant). Jour 2 : « Tout revoir » à la demande et séances courtes proposées.
@@ -241,7 +241,7 @@ with sync_playwright() as p:
     assert 'reprise générale' not in txt('.gosub') if page.locator('.gosub').count() else True
     # « J'ai moins de jours » : toucher la piste ouvre « Ton plan », où se trouve le lien ; le plan prend les jours dits.
     page.click('.deck .pathbtn'); page.wait_for_selector('[data-action=own-open]'); page.click('[data-action=own-open]'); page.wait_for_selector('.ownbox')
-    assert 'Jours : 3' in txt('.ownn') and 'à partir d’aujourd’hui' in txt('.ownsays') and page.locator('.pace.current').count() == 1 and not page.locator('.moment').count()
+    assert 'Jours : 3' in txt('.ownn') and 'à partir d’aujourd’hui' in txt('.ownsays') and page.locator('.pace.current').count() == 1 and page.locator('.moment .days').count() == 1
     page.screenshot(path=out + '/plan-6b-moins-de-jours.png', full_page=True)
     page.click('.ownbox [data-action=pace]'); page.wait_for_selector('.banner.good')
     sb = state(f"progress['{did}']._plan"); assert sb['pace'] == 'own' and sb['days'] == 8 and 'Jour 6 sur 8' in txt('.planline') and 'tes jours' in txt('.planline') and not page.locator('.pacepick[aria-pressed=true]').count(), sb

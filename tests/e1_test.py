@@ -134,27 +134,34 @@ with sync_playwright() as p:
     assert back is not None and back >= 1, ('le mot raté revient après au moins un autre mot', back)
     page.click('[data-action=quit]'); page.wait_for_selector('.deck')
 
-    # ---- 4. Volets de l'accueil.
-    page.click('details[data-k=rem] > summary'); page.wait_for_selector('details[data-k=rem][open] #remtime')
-    assert page.inner_text('details[data-k=rem] [data-action=remind]').strip() == 'Ajouter à mon agenda' and page.locator('details[data-k=rem] [data-action=remind]').bounding_box()['height'] <= 52, 'bouton du rappel sur une ligne'
-    assert page.evaluate("(c => c !== getComputedStyle(document.documentElement).getPropertyValue('--line').trim() && c)(getComputedStyle(document.querySelector('#remtime')).borderTopColor)") == 'rgb(133, 128, 143)', 'bord du champ à 3 de contraste au moins'
-    days = page.locator('.days [data-action=rem-day]')
+    # ---- 4. Volets de l'accueil. Avec un plan, les rappels se règlent dans « Ton plan » (lot « Accueil et plan ») : la piste
+    # de la carte, marquée d'un chevron comme le troupeau, y mène.
+    assert page.locator('details[data-k=rem]').count() == 0, 'avec un plan, plus de volet de rappels sur l’accueil'
+    for sel in ['.deck button.prairie', '.deck .pathbtn']:
+        assert page.evaluate("s => getComputedStyle(document.querySelector(s), '::after').content", sel) == '"›"', ('chevron', sel)
+    page.screenshot(path=f'{out}/a_carte_chevrons.png', full_page=True)
+    page.click('.deck .pathbtn'); page.wait_for_selector('.moment .days')
+    days = page.locator('.moment .days [data-action=rem-day]')
     assert days.all_inner_texts() == ['L', 'M', 'M', 'J', 'V', 'S', 'D'] and page.get_attribute('.days [data-v=WE]', 'aria-label') == 'Mercredi'
-    assert page.locator('.days [aria-pressed=true]').count() == 7 and 'Conseillé avec ton plan : chaque jour.' in page.inner_text('details[data-k=rem]'), 'avec un plan, tous les jours sont pré-cochés'
+    assert page.locator('.days [aria-pressed=true]').count() == 7, 'avec un plan, tous les jours sont pré-cochés'
     box = [days.nth(i).bounding_box() for i in range(7)]; assert max(b['y'] for b in box) - min(b['y'] for b in box) < 1 and min(b['height'] for b in box) >= 44 and min(b['width'] for b in box) >= 32, ('sept pastilles sur une ligne', box[0])
-    page.fill('#remtime', '07:45'); page.dispatch_event('#remtime', 'change')
+    assert page.inner_text('.moment [data-action=remind]').strip() == 'Ajouter à mon agenda' and page.locator('.moment [data-action=remind]').bounding_box()['height'] <= 52, 'bouton du rappel sur une ligne'
+    assert page.evaluate("getComputedStyle(document.querySelector('.moment #remtime')).borderTopColor") == 'rgb(133, 128, 143)', 'bord du champ à 3 de contraste au moins'
+    page.fill('.moment #remtime', '12:30'); page.dispatch_event('.moment #remtime', 'change')
     page.click('.days [data-v=SA]')
-    assert page.locator('details[data-k=rem][open]').count() == 1, '« Rappels » reste ouvert quand on change les jours'
-    assert page.get_attribute('.days [data-v=SA]', 'aria-pressed') == 'false' and page.locator('.days [aria-pressed=true]').count() == 6 and page.input_value('#remtime') == '07:45', 'le jour est décoché, l’heure est gardée'
+    assert page.get_attribute('.days [data-v=SA]', 'aria-pressed') == 'false' and page.locator('.days [aria-pressed=true]').count() == 6, 'le jour est décoché'
     assert page.evaluate("document.activeElement?.dataset.v") == 'SA', 'la touche active reste sur le jour touché'
-    page.click('.days [data-v=SU]'); assert page.locator('details[data-k=rem][open]').count() == 1 and page.locator('.days [aria-pressed=true]').count() == 5
+    page.click('.days [data-v=SU]'); assert page.locator('.days [aria-pressed=true]').count() == 5
+    page.locator('.moment').scroll_into_view_if_needed(); page.screenshot(path=f'{out}/e1_rappels.png', full_page=True)
+    page.click('[data-action=home]'); page.wait_for_selector('.deck')
     page.click('details[data-k=set] > summary'); page.click('[data-key=sound][data-value="0"]')
-    assert page.locator('details[data-k=set][open]').count() == 1 and page.locator('details[data-k=rem][open]').count() == 1, 'deux volets ouverts le restent tous les deux'
+    assert page.locator('details[data-k=set][open]').count() == 1, 'le volet des réglages reste ouvert'
     page.click('[data-key=sound][data-value="1"]')
-    page.locator('details[data-k=rem]').scroll_into_view_if_needed(); page.screenshot(path=f'{out}/e1_rappels.png', full_page=True)
     page.reload(); page.wait_for_selector('.deck')
-    assert page.evaluate(f"JSON.stringify({S}.remind.days) === '[\"MO\",\"TU\",\"WE\",\"TH\",\"FR\"]' && {S}.remind.time === '07:45'"), 'heure et jours du rappel sont enregistrés'
-    page.click('details[data-k=rem] > summary'); assert page.locator('.days [aria-pressed=true]').count() == 5, 'les jours cochés sont retrouvés au rechargement'
+    assert page.evaluate(f"JSON.stringify({S}.remind.days) === '[\"MO\",\"TU\",\"WE\",\"TH\",\"FR\"]' && {S}.remind.time === '12:30'"), 'heure et jours du rappel sont enregistrés'
+    page.click('.deck .pathbtn'); page.wait_for_selector('.moment .days'); assert page.locator('.days [aria-pressed=true]').count() == 5, 'les jours cochés sont retrouvés au rechargement'
+    assert page.input_value('.moment #remtime') == '12:30', 'l’heure choisie est retrouvée au rechargement'
+    page.click('[data-action=home]'); page.wait_for_selector('.deck')
 
     # ---- 5. Règles du jeu.
     page.click('[data-action=rules]'); page.wait_for_selector('.rulelist')
