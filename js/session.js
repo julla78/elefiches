@@ -1,7 +1,7 @@
 // Éléfiches — déroulement d'une session : quelles fiches, dans quel ordre, sous quelle forme.
 // Les questions se répondent par un choix ou par une réponse courte écrite (un mot ou une expression).
 import { review, isNew, isDue, boxOf, HERD_BOX, known } from './scheduler.js';
-import { check, variants, articleOf, visible, unheld } from './match.js';
+import { check, variants, articleOf, visible, unheld, norm, noAcc, noArt } from './match.js';
 import { kindOf, isVerb, takesHolder, choosable } from './kinds.js';
 export { kindOf };
 import { spec, LIMITS } from './levels.js';
@@ -150,6 +150,17 @@ export function formsOf(c, lang) {
   return parts.map((text, i) => ({ text, gender: gs[i] }));
 }
 // Langues où le genre d'un nom compte dans les exercices.
+// Image par forme (décision du 29 novembre 2026) : un nom à deux formes qui désigne une personne peut avoir une image par forme
+// (« image » pour la première, « image2 » pour la seconde). L'image montrée est celle de la forme que la question montre ou
+// demande ; s'il manque la seconde, la première sert pour les deux.
+const inlineImage = u => typeof u === 'string' && /^data:image\//i.test(u);
+export const faceOf = (c, nth) => (nth === 1 && c && inlineImage(c.image2) ? c.image2 : c?.image);
+// Laquelle des deux formes ce texte porte-t-il ? Celle avec laquelle il partage le plus long début (« serveuses » : la seconde).
+export function formIndex(forms, text) {
+  if (!Array.isArray(forms) || forms.length !== 2) return 0;
+  const k = noAcc(noArt(norm(String(text ?? '')))), lcp = f => { const x = noAcc(noArt(norm(f.text))); let n = 0; while (n < x.length && n < k.length && x[n] === k[n]) n++; return n; };
+  return lcp(forms[1]) > lcp(forms[0]) ? 1 : 0;
+}
 export const GENDERED_LANGS = ['fr', 'es'];
 export const needsGender = (c, lang) => GENDERED_LANGS.includes(lang) && kindOf(c) === 'nom' && !genderOf(c);
 export const startOf = (text, lang) => {
@@ -386,7 +397,7 @@ export function cleanFirst(card, order, avoid) {
   const bad = i => echoIn(card, i, avoid).length > 0;
   return [...order.filter(i => !bad(i)), ...order.filter(bad)];
 }
-const MOVES = 3, HOPS = 20;      // déplacements au plus par question ; questions déplacées au plus avant d'en montrer une
+const MOVES = 3, HOPS = 20, BUILDS = 3;      // déplacements au plus par question ; questions déplacées au plus avant d'en montrer une ; dont, au plus, celles qu'il a fallu construire pour le savoir
 const movedOf = item => (Number.isInteger(item.moved) && item.moved > 0 ? item.moved : 0);
 const AGAIN = Symbol('again');
 const pendingOf = (queue, except) => { const s = new Set(); for (const i of queue) if (i.kind === 'quiz' && i.id !== except) s.add(i.id); return s; };
@@ -476,7 +487,8 @@ export function buildActivity(deck, card, box, rnd = Math.random, { force = null
     const shown = c => /^data:image\//i.test(c.image || '');      // image intégrée au paquet : elle s'affichera à coup sûr
     if (LIMITS[deck.level]?.image && shown(card)) {
       const ds = distractors(deck, card, lures, rnd, d => (shown(d) ? mean(d) : null), prefer, { mixed, sense: mean });
-      if (ds.length === lures) return choice(mean(card), ds, { pics: Object.fromEntries([[mean(card), card.image], ...ds.map(d => [d.text, deck.byId[d.id].image])]), ...extra });
+      // Écoute d'une seule forme (« une serveuse ») : l'image de cette forme, quand la fiche en a une.
+      if (ds.length === lures) return choice(mean(card), ds, { pics: Object.fromEntries([[mean(card), faceOf(card, extra.say && form ? fi : 0)], ...ds.map(d => [d.text, deck.byId[d.id].image])]), ...extra });
     }
     return choice(mean(card), distractors(deck, card, lures, rnd, mean, prefer, { mixed, sense: mean }), extra);
   };
@@ -539,17 +551,25 @@ export function buildActivity(deck, card, box, rnd = Math.random, { force = null
     const ids = [...new Set([...shown.flatMap(i => echoIn(card, i, avoid)), ...awaited(card.definition ? card.echoes?.def : []), ...(a.situation ? awaited(card.echoes?.sit) : [])])];
     return ids.length ? { echo: ids } : {};
   };
+  // Image par forme : « nth » dit laquelle des deux formes la question montre ou demande (0 ou 1). Une phrase porte la forme qu'elle
+  // contient ; une question sur une seule forme (écrire, entendre, choisir le mot) porte la forme tirée pour cette révision.
+  const nthOf = (type, a) => {
+    if (forms.length !== 2) return {};
+    const sentence = a.cloze && !a.cloze.multi ? a.cloze : card.clozes.find(c => !c.multi && c.text === (type === 'order' ? a.answer : type === 'situation' ? card.examples[0] : a.model));
+    if (sentence) return { nth: formIndex(forms, sentence.answer) };
+    return ['type', 'listen-type', 'listen', 'qcm-rev'].includes(type) ? { nth: fi } : {};
+  };
   const alt = vary && (hashInt(card.id) + box + turn) % 2 === 0;     // vary : la session fait alterner les formes ; sinon l'échelle écrite seule
   for (const type of [force, ...ladder(deck, card, box, { audio, alt })]) {
     const a = type && make[type]?.();
     if (!a) continue;
     // gated : l'étudiant cherche d'abord la réponse de tête, les choix n'apparaissent qu'ensuite.
     const gated = !!a.options && type !== 'qcm' && type !== 'situation' && type !== 'listen' && (gate || (!contrast && box >= 2 && !force));
-    return { type, cardId: card.id, gated, rank, ...a, ...(a.accepted && byInitials(a.accepted[0]) ? { aided: true } : {}), ...left(type, a) };
+    return { type, cardId: card.id, gated, rank, ...a, ...(a.accepted && byInitials(a.accepted[0]) ? { aided: true } : {}), ...nthOf(type, a), ...left(type, a) };
   }
   // Aucune forme de l'échelle n'est possible en respectant la règle des catégories (fiche seule de sa catégorie) :
   // plutôt que de mêler les catégories, on demande d'écrire le mot (phrase à trou, sinon le mot d'après son sens).
-  if (!mixed) for (const type of ['cloze-type', 'type']) { const a = make[type]?.(); if (a) return { type, cardId: card.id, gated: false, rank, ...a, ...(a.accepted && byInitials(a.accepted[0]) ? { aided: true } : {}), ...left(type, a) }; }
+  if (!mixed) for (const type of ['cloze-type', 'type']) { const a = make[type]?.(); if (a) return { type, cardId: card.id, gated: false, rank, ...a, ...(a.accepted && byInitials(a.accepted[0]) ? { aided: true } : {}), ...nthOf(type, a), ...left(type, a) }; }
   // Dernier recours, quand rien ne peut être choisi ni écrit (fiche seule de sa catégorie, sans phrase, mot en deux parties) :
   // un rappel de tête. L'étudiant retrouve le mot d'après son sens, le découvre, puis se juge. Aucune catégorie n'est mêlée
   // et aucune fiche ne reste sans exercice.
@@ -628,6 +648,7 @@ export class Session {
   // Prochaine étape, ou null quand la session est finie. Passé la durée choisie, on n'introduit plus rien.
   // Une boucle, pas une récursion : sur une très longue file, des déplacements en chaîne ne doivent pas épuiser la pile.
   next(now = Date.now()) {
+    this.built = 0;
     for (let hops = 0; ; hops++) { const step = this.take(now, hops < HOPS); if (step !== AGAIN) return step; }
   }
   take(now, canMove) {
@@ -669,7 +690,8 @@ export class Session {
     if (inDef.length) { requeue(this.queue, item, inDef); return AGAIN; }
     const activity = buildActivity(this.deck, card, boxOf(this.progress[card.id]) || 1, this.rnd, { force, prefer: this.today, contrast: item.contrast, help: item.help, gate: item.gate, initials: item.initials, audio: this.audio, vary: true, turn: this.progress[card.id]?.fsrs?.reps || 0, avoid, lead: this.lead[card.id] });
     // Cette question montrerait le mot d'une fiche qui attend la sienne : elle passe après (voir « Fuites entre fiches »).
-    if (activity.echo && canMove && movedOf(item) < MOVES) { requeue(this.queue, item, activity.echo); return AGAIN; }
+    // Construire une question coûte cher sur un très gros paquet : après BUILDS questions construites puis déplacées, la suivante est montrée.
+    if (activity.echo && canMove && movedOf(item) < MOVES && ++this.built <= BUILDS) { requeue(this.queue, item, activity.echo); return AGAIN; }
     if (activity.echo) this.stats.echo++;
     this.served++;
     return { item, card, activity };
@@ -742,11 +764,11 @@ export class Placement {
     this.total = this.queue.length;
   }
   next() {
-    let hops = 0;
+    let hops = 0, built = 0;
     for (let item = this.queue.shift(); item; item = this.queue.shift()) {
       const card = this.deck.byId[item.id], activity = buildActivity(this.deck, card, 5, this.rnd, { force: 'type', avoid: pendingOf(this.queue, item.id) });
       if (activity?.type !== 'type') { this.stats.later.push(card.id); continue; }
-      if (activity.echo && movedOf(item) < MOVES && ++hops <= HOPS) { requeue(this.queue, item, activity.echo); continue; }      // son sens contient un mot qui reste à prouver : après lui      // pas de preuve écrite possible : le mot s'apprendra avec les autres
+      if (activity.echo && movedOf(item) < MOVES && ++hops <= HOPS && ++built <= BUILDS) { requeue(this.queue, item, activity.echo); continue; }      // son sens contient un mot qui reste à prouver : après lui      // pas de preuve écrite possible : le mot s'apprendra avec les autres
       this.served++;
       const { echo, ...shown } = activity;
       return { item, card, activity: { ...shown, hint: '' } };

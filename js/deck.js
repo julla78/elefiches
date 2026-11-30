@@ -36,6 +36,7 @@ const COLUMNS = [
   [/^(definition|définition|definicion|definición)$/, 'definition'],
   [/^(example|exemple|ejemplo|phrase|sentence)\s*\d*$/, 'example'],
   [/^(image|imagen|picture|photo|illustration)$/, 'image'],
+  [/^(image|imagen|picture|photo|illustration)\s*2$|^(seconde|deuxi[eè]me|second|segunda)\s+(image|imagen|picture)$/, 'image2'],      // image de la seconde forme (« une serveuse »)
   [/^(audio|son|sound)$/, 'audio'],
   [/^(ipa|api|prononciation|pronunciation)$/, 'ipa'],
   [/^(category|catégorie|categorie|categoria|categoría)$/, 'category'],
@@ -179,7 +180,7 @@ export function deckFromRows(rows, name, lang = 'fr', level) {
       if (!v) return;
       if (col === 'example') c.examples.push(v);
       else if (col.startsWith('tr:')) c.translations[col.slice(3)] = v;
-      else if (col === 'image' || col === 'audio') { const u = col === 'image' ? imgRef(v) : safeUrl(v); if (u) c[col] = u; }
+      else if (col === 'image' || col === 'image2' || col === 'audio') { const u = col === 'audio' ? safeUrl(v) : imgRef(v); if (u) c[col] = u; }
       else if (col === 'distractors') c.distractors = v.split('|').map(x => x.trim()).filter(Boolean);
       else if (col.startsWith('extra:')) { if (Object.keys(c.extra).length < 20) c.extra[col.slice(6, 86)] = cut(v, 300); }   // colonnes non reconnues : bornées (20 par fiche, 300 caractères)
       else c[col] = v;
@@ -349,6 +350,7 @@ export function prepare(deck) {
     if (!cardKey(c.id) || c.id === 'new' || ids.has(c.id)) c.id = hash(c.word + '|' + (c.definition || '') + '|' + ids.size);
     ids.add(c.id);
     if (c.image && !imgRef(c.image)) delete c.image;
+    if (c.image2 !== undefined && !imgRef(c.image2)) delete c.image2;      // image de la seconde forme : mêmes bornes que la première
     if (c.audio && !safeUrl(c.audio)) delete c.audio;
     if (c.translations && typeof c.translations === 'object') c.translations = Object.fromEntries(Object.entries(c.translations).filter(([k, v]) => safeKey(k) && typeof v === 'string'));
   }
@@ -372,8 +374,10 @@ export function prepare(deck) {
     if (c.examples.some(e => /\[[^\]]+\]/.test(e))) { const u = c.examples.map(unmark); c.examples = u.map(x => x[0]); c.marks = u.map(x => x[1]); }
     else if (c.marks && c.marks.length !== c.examples.length) delete c.marks;
     // « P1-3 » : le dessin de cette fiche est la case 3 de la planche 1, découpée à l'import des planches.
-    if (typeof c.image === 'string' && SHEET.test(c.image)) { c.sheet = c.image.toUpperCase(); delete c.image; }
+    if (typeof c.image === 'string' && SHEET.test(c.image.trim())) { c.sheet = c.image.trim().toUpperCase(); delete c.image; }
     if (c.sheet !== undefined && !(typeof c.sheet === 'string' && SHEET.test(c.sheet))) delete c.sheet;      // paquet déjà enregistré : même borne
+    if (typeof c.image2 === 'string' && SHEET.test(c.image2.trim())) { c.sheet2 = c.image2.trim().toUpperCase(); delete c.image2; }
+    if (c.sheet2 !== undefined && !(typeof c.sheet2 === 'string' && SHEET.test(c.sheet2))) delete c.sheet2;
     // « Au (siècle) » : la glose entre parenthèses aide l'enseignant, mais donnerait la réponse dans une question.
     c.bare = c.word.replace(/\s\([^)]*\)/g, '').trim() || c.word;
     const holds = takesHolder(kindOf(c));      // « to put up with someone » : le mot d'attente n'est ni cherché ni exigé
@@ -530,8 +534,8 @@ export function deckFromJSON(text, name, level) {
     id: cardKey(c.id) || hash(c.word + '|' + (str(c.definition) || Object.values(c.translations || {}).find(str) || '')), word: str(c.word), definition: str(c.definition) || undefined,
     translations: Object.fromEntries(Object.entries(c.translations && typeof c.translations === 'object' ? c.translations : {}).filter(([k, v]) => safeKey(k) && str(v))),
     examples: (Array.isArray(c.examples) ? c.examples : []).filter(str), theme: str(c.theme) || undefined, register: str(c.register) || undefined,
-    family: str(c.family) || undefined, ipa: str(c.ipa) || undefined, image: imgRef(c.image) || undefined, audio: safeUrl(c.audio) || undefined, extra: {},
-    sheet: SHEET.test(str(c.sheet)) ? c.sheet : undefined, pos: str(c.pos) || undefined, literal: c.literal === true || undefined, gender: str(c.gender) || str(c.genre) || undefined, doubt: str(c.doubt) || str(c.doute) || undefined,
+    family: str(c.family) || undefined, ipa: str(c.ipa) || undefined, image: imgRef(c.image) || undefined, image2: imgRef(c.image2) || undefined, audio: safeUrl(c.audio) || undefined, extra: {},
+    sheet: SHEET.test(str(c.sheet)) ? c.sheet : undefined, sheet2: SHEET.test(str(c.sheet2)) ? c.sheet2 : undefined, pos: str(c.pos) || undefined, literal: c.literal === true || undefined, gender: str(c.gender) || str(c.genre) || undefined, doubt: str(c.doubt) || str(c.doute) || undefined,
     marks: Array.isArray(c.marks) ? c.marks.map(m => (Array.isArray(m) && m.length === 2 ? [+m[0], +m[1]] : null)) : undefined, situation: str(c.situation) || undefined, distractors: (Array.isArray(c.distractors) ? c.distractors : []).filter(str),
   })).filter(c => c.definition || Object.keys(c.translations).length);
   if (cards.length < 3) throw new Error('too-few');
@@ -578,11 +582,16 @@ export const DEMO_IMAGES = {
   'Avoir chaud': svg('<rect width="200" height="140" rx="16" fill="#fff0d9"/><circle cx="62" cy="58" r="26" fill="#f2b632"/><g stroke="#f2b632" stroke-width="7" stroke-linecap="round"><path d="M62 14v10M62 92v10M18 58h10M96 58h10M31 27l7 7M86 82l7 7M31 89l7-7M86 34l7-7"/></g><rect x="132" y="16" width="22" height="84" rx="11" fill="#fff" stroke="#8d8a9a" stroke-width="4"/><circle cx="143" cy="108" r="18" fill="#fff" stroke="#8d8a9a" stroke-width="4"/><circle cx="143" cy="108" r="11" fill="#e0483a"/><rect x="138" y="32" width="10" height="72" rx="5" fill="#e0483a"/><path d="M160 34h10M160 50h10M160 66h10" stroke="#8d8a9a" stroke-width="4" stroke-linecap="round"/><path d="M104 96c4 7 6 10 6 13a6 6 0 0 1-12 0c0-3 2-6 6-13z" fill="#8fd0f0"/>'),
 };
 
+// Image par forme : la seconde image d'un nom de personne à deux formes. Même fond, même tenue, mêmes couleurs, même plateau que
+// le serveur ; seules la coiffure et la carrure changent (un carré ouvert sous le menton : un bloc fermé se lisait comme une capuche).
+export const DEMO_IMAGES2 = {
+  'Un serveur / une serveuse': svg('<rect width="200" height="140" rx="16" fill="#fdebd8"/><path d="M64 40a20 20 0 0 1 40 0v17a5 5 0 0 1-10 0V40H74v17a5 5 0 0 1-10 0z" fill="#5a4a3c"/><circle cx="84" cy="40" r="18" fill="#e8c3a0"/><path d="M66 40a18 18 0 0 1 36 0q-4-9-14-11q-12 3-22 11z" fill="#5a4a3c"/><path d="M56 124V88a22 22 0 0 1 22-22h12a22 22 0 0 1 22 22v36z" fill="#3d3a4a"/><path d="M71 80h26v44H71z" fill="#fff"/><path d="M108 80l40-12" stroke="#3d3a4a" stroke-width="12" stroke-linecap="round"/><ellipse cx="152" cy="60" rx="30" ry="6" fill="#b9bcc6"/><path d="M140 34h10l-2 22h-6z" fill="#8fd0f0"/><path d="M158 40h12v10a6 6 0 0 1-12 0z" fill="#fff"/><path d="M164 34c-3 3 3 4 0 7" fill="none" stroke="#b9bcc6" stroke-width="2"/>'),
+};
 export const DEMO_DAYS = 6;      // jours conseillés de la démonstration (décision du 27 novembre 2026)
 export function demoDeck() {
   const d = deckFromCSV(DEMO_CSV, 'Au café (A1)', 'fr');
   d.demo = true; d.days = DEMO_DAYS;
-  for (const c of d.cards) if (DEMO_IMAGES[c.word]) c.image = DEMO_IMAGES[c.word];
+  for (const c of d.cards) { if (DEMO_IMAGES[c.word]) c.image = DEMO_IMAGES[c.word]; if (DEMO_IMAGES2[c.word]) c.image2 = DEMO_IMAGES2[c.word]; }
   return d;
 }
 

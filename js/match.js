@@ -377,6 +377,7 @@ export function mentionFinder(entries, lang = '') {
     if (budget <= 0) return [];
     let s = String(text ?? '').slice(0, 2000).replace(/[’`´]/g, "'");
     for (const sp of Array.isArray(hide) ? hide.slice(0, 8) : []) if (sp && sp.end > sp.start) s = s.slice(0, sp.start) + ' '.repeat(Math.min(2000, sp.end - sp.start)) + s.slice(sp.end);
+    s = s.normalize('NFC');      // un accent détaché (texte copié d'un Mac) couperait le mot en deux ; après les zones à ignorer, dont les positions valent pour le texte reçu
     const T = tokens(s).slice(0, 80);      // une phrase d'exemple a 300 caractères au plus, une définition 500
     const K = T.map(x => keyOf(x.t)), E = T.map(x => { if (!x.t.includes("'")) return ''; const m = x.t.toLowerCase().match(ELISION); return m ? keyOf(x.t.slice(m[0].length)) : ''; });
     const same = (i, b) => echoKey(K[i], b, F) || (E[i] !== '' && echoKey(E[i], b, F));

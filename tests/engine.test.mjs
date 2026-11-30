@@ -2200,5 +2200,71 @@ t('fuites : paquet forgé, longue file, compteur forgé', () => {
   assert.deepEqual(f.cards[0].echoes, { ex: [[]], def: [], sit: [] }); assert.equal(f.trash[0].echoes, undefined);
 });
 
+import { formIndex, faceOf } from '../js/session.js';
+import { DEMO_IMAGES, DEMO_IMAGES2 } from '../js/deck.js';
+t('image par forme : deux images pour un nom de personne à deux formes', () => {
+  const d = demoDeck(), sv = d.cards.find(c => c.word === 'Un serveur / une serveuse'), forms = formsOf(sv, 'fr');
+  // La démonstration : le serveur et la serveuse, deux dessins différents, même fond.
+  assert.equal(sv.image, DEMO_IMAGES[sv.word]); assert.equal(sv.image2, DEMO_IMAGES2[sv.word]); assert.notEqual(sv.image, sv.image2);
+  assert.ok(sv.image2.includes(encodeURIComponent('fill="#fdebd8"')), 'même fond que la première image');
+  assert.equal(d.cards.filter(c => c.image2).length, 1, 'une seule fiche de la démonstration désigne une personne à deux formes');
+  // Laquelle des deux formes un texte porte-t-il ?
+  assert.equal(formIndex(forms, 'serveuses'), 1); assert.equal(formIndex(forms, 'Serveurs'), 0); assert.equal(formIndex(forms, 'une serveuse'), 1); assert.equal(formIndex(forms, 'autre'), 0);
+  assert.equal(formIndex([], 'x'), 0); assert.equal(formIndex(null, 'x'), 0);
+  assert.equal(formIndex(formsOf({ word: 'Un acteur / une actrice', pos: 'nom' }, 'fr'), 'actrices'), 1);
+  // L'image d'une forme : la seconde seulement si elle est intégrée au paquet ; sinon la première sert pour les deux.
+  assert.equal(faceOf(sv, 1), sv.image2); assert.equal(faceOf(sv, 0), sv.image); assert.equal(faceOf(sv, undefined), sv.image);
+  assert.equal(faceOf({ image: 'data:image/png;base64,AAAA' }, 1), 'data:image/png;base64,AAAA'); assert.equal(faceOf({ image: 'a', image2: 'images/x.png' }, 1), 'a'); assert.equal(faceOf(null, 1), undefined);
+  // Chaque question dit la forme qu'elle montre ou demande : la forme tirée pour une question sur une seule forme, celle de la phrase sinon.
+  const seen = new Set(), noAccent = x => String(x).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  for (const force of ['type', 'listen-type', 'qcm-rev', 'cloze-type', 'order', 'speak']) for (const box of [1, 3]) for (let turn = 0; turn < 4; turn++) {
+    const a = buildActivity(d, sv, box, () => 0.4, { force, vary: true, turn, audio: true }); if (a.type !== force) continue;
+    assert.ok(a.nth === 0 || a.nth === 1, force);
+    const text = a.cloze ? a.cloze.answer : a.type === 'order' ? a.answer : a.type === 'speak' ? a.model : a.answer;
+    assert.ok(noAccent(text).includes(a.nth === 1 ? 'serveuse' : 'serveur') && (a.nth === 1 || !noAccent(text).includes('serveuse')), force + ' : ' + text + ' / ' + a.nth);
+    seen.add(force + a.nth);
+  }
+  for (const k of ['type0', 'type1', 'cloze-type0', 'cloze-type1', 'qcm-rev0', 'qcm-rev1']) assert.ok(seen.has(k), k);
+  // Un mot montré avec ses deux formes (choix du sens) ne porte aucune forme : la première image.
+  assert.equal(buildActivity(d, sv, 1, () => 0.4, { force: 'qcm' }).nth, undefined);
+  // Une fiche à une seule forme n'est pas concernée.
+  assert.equal(buildActivity(d, d.cards.find(c => c.word === 'Un café'), 3, () => 0.4, { force: 'type' }).nth, undefined);
+  // Lecture d'un paquet : image intégrée gardée, case de planche rangée dans « sheet2 », adresse d'un autre site refusée.
+  const png = 'data:image/png;base64,iVBORw0KGgo=', mk = (image2, extra = {}) => deckFromJSON(JSON.stringify({ elefiches: 1, name: 'p (A1)', lang: 'fr', level: 'A1', cards: [{ word: 'Un vendeur / une vendeuse', pos: 'nom', definition: 'Personne qui vend.', examples: ['La vendeuse sourit.'], image: png, image2, ...extra }, { word: 'Un magasin', definition: 'Lieu où l’on achète.', examples: ['Le magasin ouvre.'] }, { word: 'Un prix', definition: 'Ce que coûte une chose.', examples: ['Le prix est bas.'] }] }), 'p').cards[0];
+  assert.equal(mk(png).image2, png); assert.equal(mk('P1-4').sheet2, 'P1-4'); assert.equal(mk('P1-4').image2, undefined); assert.equal(mk('p1-4').sheet2, 'P1-4');
+  // Repère entouré d'espaces dans un paquet déjà enregistré : rangé quand même, pour la première image comme pour la seconde.
+  const sp = prepare({ name: 's (A1)', lang: 'fr', level: 'A1', cards: [{ word: 'Un vendeur / une vendeuse', definition: 'x', examples: [], image: ' P1-3 ', image2: 'P1-4\n' }] }).cards[0];
+  assert.deepEqual([sp.sheet, sp.sheet2, sp.image, sp.image2], ['P1-3', 'P1-4', undefined, undefined]);
+  for (const lang of ['fr', 'en', 'es']) for (const k of ['auOneImage', 'auOneImageDo', 'fImg2', 'fImg2Hint', 'fImg2Gone', 'cImg2']) assert.equal(typeof STR_FU[lang][k], 'string', lang + ' ' + k);
+  assert.equal(mk('https://exemple.org/x.png').image2, undefined); assert.equal(mk(7).image2, undefined); assert.equal(mk({ a: 1 }).image2, undefined);
+  assert.equal(mk(undefined, { sheet2: 'P2-1' }).sheet2, 'P2-1'); assert.equal(mk(undefined, { sheet2: '<img>' }).sheet2, undefined);
+  // Enregistrement et fichier donné aux étudiants : la seconde image suit la fiche.
+  const dk = prepare({ name: 'q (A1)', lang: 'fr', level: 'A1', cards: [{ word: 'Un vendeur / une vendeuse', pos: 'nom', definition: 'Personne qui vend.', examples: ['La vendeuse sourit.'], image: png, image2: png }] });
+  assert.equal(serialize(dk).cards[0].image2, png); assert.equal(JSON.parse(deckToJSON(dk)).cards[0].image2, png);
+  assert.equal(prepare({ name: 'r (A1)', lang: 'fr', level: 'A1', cards: [{ word: 'Un vendeur / une vendeuse', definition: 'x', examples: [], image2: 'javascript:alert(1)' }] }).cards[0].image2, undefined);
+  // Tableur : colonne « Image 2 ».
+  const csv = deckFromCSV('Word;Definition;Example 1;Image;Image 2;Nature\nUn vendeur / une vendeuse;Personne qui vend.;La vendeuse sourit.;P1-1;P1-2;nom\nUn magasin;Lieu où l’on achète.;Le magasin ouvre.;;;nom\nUn prix;Ce que coûte une chose.;Le prix est bas.;;;nom\n', 't (A1)', 'fr').cards[0];
+  assert.equal(csv.sheet, 'P1-1'); assert.equal(csv.sheet2, 'P1-2');
+  // Prompts : la seconde image est demandée, pour une personne seulement, dans les deux chemins.
+  for (const lang of ['fr', 'en', 'es']) {
+    const P = buildPrompts({ lang, level: 'A1', topic: 'x', words: 'a waiter' });
+    for (const k of ['file', 'cards']) { assert.ok(P[k].includes('"image2"'), lang + ' ' + k); assert.ok(P[k].includes('PERSONNE') && P[k].includes('sans caricature'), lang + ' ' + k); }
+    assert.ok(P.cards.includes('"image":"","image2":""'), 'forme du JSON');
+  }
+});
+t('fuites : au plus trois questions construites puis déplacées par appel, accents décomposés reconnus', () => {
+  // File en étoile par la phrase : l'unique phrase de chaque fiche cite la dernière. Chaque déplacement coûte la construction d'une
+  // question ; après trois, la suivante est montrée (et comptée), au lieu de vingt constructions par question.
+  const w = i => 'bcdfghjklmnpqrstvwxz'[i % 20] + 'aeiou'[Math.floor(i / 20) % 5] + 'ontage', N = 40, T0 = Date.UTC(2026, 10, 30, 9);
+  const star = prepare({ name: 'étoile (B1)', lang: 'fr', level: 'B1', cards: Array.from({ length: N }, (_, i) => ({ word: i === N - 1 ? w(i) : w(i) + ' (glose)', pos: 'nom', gender: 'm', definition: 'Chose numéro ' + i + '.', examples: [i === N - 1 ? 'Voici ' + w(i) + ' ici.' : 'Voici ' + w(i) + ' et ' + w(N - 1) + '.'] })) });
+  const s = new Session(star, Object.fromEntries(star.cards.map((c, i) => [c.id, st(2, T0 - 3 * 86400000 + i)])), { now: T0, plan: { fresh: 0, dueBy: T0 + 43200000 }, rnd: () => 0.37 });
+  let step = s.next(T0); assert.equal(s.queue.filter(i => i.moved).length, 3, 'trois questions déplacées'); assert.equal(s.stats.echo, 1, 'la quatrième est montrée et comptée');
+  const ids = new Set(); let k = 0; for (; step; step = s.next(T0)) { assert.ok(++k <= N, 'aucune question en trop'); ids.add(step.card.id); s.answer(step, true, T0, {}); }
+  assert.equal(ids.size, N, 'chaque fiche est servie');
+  // Un texte aux accents décomposés (copié d'un Mac) : le mot accentué est reconnu comme dans le texte recomposé.
+  const find = mentionFinder([{ id: 'e', word: 'Une école' }, { id: 'c', word: 'Un café' }], 'fr'), txt = 'Je vais à l’école puis au café.';
+  assert.deepEqual(find(txt.normalize('NFD')).sort(), ['c', 'e']); assert.deepEqual(find(txt).sort(), ['c', 'e']);
+});
+
 await Promise.all(pending);
 console.log(`${n} groupes de tests réussis`);

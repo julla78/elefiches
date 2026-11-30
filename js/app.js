@@ -2,7 +2,7 @@
 import * as store from './store.js';
 import { deckFromCSV, deckFromJSON, deckFromAnki, mergeDecks, audit, REGISTERS, safeKey, deckToJSON, looksJSON, levelIn, prepare, serialize, hash, demoDeck, MODELS, safeUrl, LEVELS, PLAN_DAYS, adviseDays } from './deck.js';
 import { summary, boxOf, dueInDays, isNew, isDue, stageOf, HERD_BOX, shiftProgress, nextDueIn } from './scheduler.js';
-import { Session, Challenge, Tour, Placement, meaning, gloss, pickNew, judge, roomFor, buildActivity, ANCHOR_BOX, SELF, kindOf, suggestKind, genderOf, needsGender, GENDERED_LANGS, cleanFirst } from './session.js';
+import { Session, Challenge, Tour, Placement, meaning, gloss, pickNew, judge, roomFor, buildActivity, ANCHOR_BOX, SELF, kindOf, suggestKind, genderOf, needsGender, GENDERED_LANGS, cleanFirst, formsOf, faceOf } from './session.js';
 import { clozeParts, norm, noAcc, noArt, diffParts, remark, spoken, slug } from './match.js';
 import { KINDS, kindsFor, alsoOf, withAlso, dualOf, kindExample, kindVariant, canBeLiteral, choosable } from './kinds.js';
 import { unzip, typeOf } from './zip.js';
@@ -336,6 +336,11 @@ async function load() {
   }
   // Sous-lot E1 : la démonstration porte six jours conseillés, pour que tout visiteur voie le positionnement et « Ton plan ». Celle
   // d'un appareil qui l'avait déjà les reçoit si ses fiches sont intactes ; une démonstration modifiée par l'enseignant n'est pas touchée.
+  // Image par forme : la démonstration d'un appareil qui l'avait déjà reçoit la seconde image (la serveuse), si ses fiches sont
+  // intactes par ailleurs ; une démonstration modifiée par l'enseignant n'est pas touchée.
+  { const fresh = demoDeck(), old = S.decks.find(d => d.demo === true && d.id === fresh.id);
+    const add = old ? fresh.cards.filter(c => c.image2).map(c => [c, old.cards.find(o => o.id === c.id && o.word === c.word && o.image === c.image && !o.image2)]).filter(([, o]) => o) : [];
+    if (add.length) { for (const [c, o] of add) o.image2 = c.image2; if (pristineDemo(old)) await saveDecks(); else for (const [, o] of add) delete o.image2; } }
   { const fresh = demoDeck(), old = S.decks.find(d => d.demo === true && d.id === fresh.id && !d.days && pristineDemo(d)); if (old) { old.days = fresh.days; await saveDecks(); } }
   for (const d of S.decks) S.progress[d.id] = cleanProgress(await store.get(pkey(d.id)));     // état reconstruit champ par champ : rien de forgé n'atteint l'écran
   // Lien de partage : « …/?paquet=logement-a2 » ouvre le fichier paquets/logement-a2.json rangé à côté de l'application
@@ -817,6 +822,17 @@ const kindOptions = (lang, current, first) => {
 // et, pour une catégorie qui n'a jamais de question à choix, ce que ce choix change pour l'étudiant.
 const kindLine = (k, lang) => { const ex = k && k !== 'autre' ? kindExample(k, lang) : ''; return ex ? `${t('kindEx')} <span lang="${esc(String(lang || '').slice(0, 2))}">${esc(ex)}</span>${choosable(k) ? '' : `<br>${t('kindWritten')}`}` : ''; };
 // La case « Cette image montre le sens littéral » n'a de sens que s'il y a une image, et pour une expression ou un proverbe.
+// Image par forme : la seconde image n'est proposée que pour un NOM à deux formes (« un serveur / une serveuse ») ; l'enseignant
+// ne la donne que si le mot désigne une personne (l'appli ne le devine pas). Rend la seconde forme, ou '' s'il n'y en a pas.
+const pairOf = (word, pos, lang) => { const f = kindOf({ pos }) === 'nom' ? formsOf({ word, pos }, lang) : []; return f.length === 2 ? f.map(x => x.text) : ['', '']; };
+const secondOf = (word, pos, lang) => pairOf(word, pos, lang)[1];
+function syncSecond(form) {
+  const box = form?.querySelector('[data-img2]'); if (!box) return;
+  const second = secondOf(form.word?.value || '', form.pos?.value || '', editing()?.lang);
+  const gone = form.querySelector('[data-img2gone]'); if (gone) gone.hidden = !!second || !S.draft?.image2;      // jamais de perte silencieuse : l'enseignant est prévenu avant d'enregistrer
+  box.hidden = !second; if (second) { box.querySelector('legend').textContent = t('fImg2', second); box.querySelector('input[type=file]').setAttribute('aria-label', t('fImg2', second)); }
+  const one = form.querySelector('[data-img1]'); if (one) one.textContent = second ? t('fImg2', pairOf(form.word?.value || '', form.pos?.value || '', editing()?.lang)[0]) : t('fImg');      // avec deux images, chacune dit sa forme
+}
 function syncLiteral(form) { const lit = form?.querySelector('[data-literal]'); if (lit) lit.hidden = !(S.draft?.image && canBeLiteral(kindOf({ pos: form.pos?.value }))); }
 const kindHelp = lang => `<details class="more kindhelp"><summary>${t('kindHelp')}</summary><p class="sethint">${t('kindHelpNote')}</p>${kindsFor(lang).map(([g, ks]) => `<h3>${t('posGroup_' + g)}</h3>
   <dl class="kinds">${ks.map(k => `<dt${kindVariant(k, lang) !== k ? ` lang="${esc(String(lang).slice(0, 2))}"` : ''}>${cap(kindName(k, lang))}</dt>${Object.hasOwn(STR.fr, 'posDef_' + kindVariant(k, lang)) ? `<dd>${t('posDef_' + kindVariant(k, lang))}</dd>` : Object.hasOwn(STR.fr, 'posDef_' + k) ? `<dd>${t('posDef_' + k)}</dd>` : ''}${kindExample(k, lang) ? `<dd class="ex" lang="${esc(lang)}">${esc(kindExample(k, lang))}</dd>` : ''}`).join('')}</dl>`).join('')}</details>`;
@@ -938,7 +954,7 @@ function teacherView() {
       ${row('Example 1', 'advised', 'cEx')}${row('Example 2<br>… Example 5', 'advised', 'cEx2')}${row('Situation', 'advised', 'cSit')}${row('Distracteurs', 'advised', 'cTraps')}
       ${row('Nature', 'advised', 'cPos')}${row('Genre', 'advised', 'cGender')}
       ${row('Category', 'advised', 'cCat')}${row('Famille', 'optional', 'cFam')}
-      ${row('Image', 'optional', 'cImg')}${row('Audio', 'optional', 'cAudio')}${row('IPA', 'optional', 'cIpa')}
+      ${row('Image', 'optional', 'cImg')}${row('Image 2', 'optional', 'cImg2')}${row('Audio', 'optional', 'cAudio')}${row('IPA', 'optional', 'cIpa')}
       </tbody></table></div></details>
     ${accessCard()}`;
 }
@@ -993,12 +1009,12 @@ async function importPacket({ files = [], text = '', name = '', lang = 'fr', lev
     const find = (k, ref) => media.find(f => kind(f) === k && base(f.name) === base(ref)) || media.find(f => kind(f) === k && stem(f.name) === stem(ref));
     const used = new Set(), local = u => u && !/^(https?:|data:)/i.test(u);
     for (const c of deck.cards) {          // images et sons désignés par leur nom de fichier
-      if (local(c.image)) { const f = find('image', c.image); if (f) { c.image = await imageToDataURL(f.blob); used.add(f); } else delete c.image; }
+      for (const k of ['image', 'image2']) if (local(c[k])) { const f = find('image', c[k]), u = f ? safeUrl(await imageToDataURL(f.blob)) : ''; if (f) used.add(f); if (u) c[k] = u; else delete c[k]; }      // image trop lourde : écartée tout de suite, comme au rechargement
       if (local(c.audio)) { const f = find('audio', c.audio); if (f && f.blob.size <= 600 * 1024) { c.audio = await blobToDataURL(f.blob); used.add(f); } else delete c.audio; }
     }
     let images = media.filter(f => kind(f) === 'image' && !used.has(f));
     S.sheets = []; S.loose = []; S.perm = 0;
-    if (deck.cards.some(c => c.sheet)) { S.sheets = sortSheets(images); await cutSheets(deck, S.sheets); }
+    if (deck.cards.some(c => c.sheet || c.sheet2)) { S.sheets = sortSheets(images); await cutSheets(deck, S.sheets); }
     else {                                  // images sans référence : rangées d'après leur nom, sinon à ranger à la main
       const squash = x => noAcc(norm(x)).replace(/[^a-z0-9]/g, '');
       for (const f of images) {
@@ -1045,13 +1061,13 @@ function nthPerm(arr, n) {
 // Découpe chaque planche selon la grille du paquet et pose chaque dessin sur la fiche qui le réclame (« P1-3 » : planche 1, case 3).
 async function cutSheets(deck, sheets) {
   const bmps = await Promise.all(sheets.map(f => createImageBitmap(f.blob))), G = gridOf(deck.grid); let n = 0;
-  for (const c of deck.cards) {
-    const m = (c.sheet || '').match(/^P(\d+)-(\d+)$/i), bmp = m && bmps[m[1] - 1], cell = m ? +m[2] : 0;
+  for (const [c, from, to] of deck.cards.flatMap(c => [[c, 'sheet', 'image'], [c, 'sheet2', 'image2']])) {      // « sheet2 » : la case de la seconde forme
+    const m = (c[from] || '').match(/^P(\d+)-(\d+)$/i), bmp = m && bmps[m[1] - 1], cell = m ? +m[2] : 0;
     if (!bmp || cell < 1 || cell > G.n) continue;
     const w = bmp.width / G.cols, h = bmp.height / G.rows, edge = 0.04, k = Math.min(1, 480 / Math.max(w, h)), cv = document.createElement('canvas');
     cv.width = Math.round(w * (1 - 2 * edge) * k); cv.height = Math.round(h * (1 - 2 * edge) * k);
     cv.getContext('2d').drawImage(bmp, ((cell - 1) % G.cols + edge) * w, (Math.floor((cell - 1) / G.cols) + edge) * h, w * (1 - 2 * edge), h * (1 - 2 * edge), 0, 0, cv.width, cv.height);
-    c.image = canvasToDataURL(cv); n++;
+    c[to] = canvasToDataURL(cv); n++;
   }
   return n;
 }
@@ -1066,6 +1082,7 @@ function auditView(d) {
   if (unknown.length) found.unshift({ key: 'auNoKind', cards: unknown, warn: true });
   if (nogender.length) found.push({ key: 'auNoGender', cards: nogender, warn: true });
   if (alone.length) found.push({ key: 'auAlone', cards: alone, warn: false });
+  { const one = d.cards.filter(c => c.image && !c.image2 && !c.sheet2 && secondOf(c.word, c.pos, d.lang)); if (one.length) found.push({ key: 'auOneImage', cards: one, warn: false }); }
   const warn = found.filter(f => f.warn), tips = found.filter(f => !f.warn);
   if (!found.length) return `<p class="audit ok">${t('auOk')}</p>`;
   // Chaque remarque dit quoi faire, et chaque mot est un bouton qui ouvre sa fiche : l'enseignant n'a rien à chercher.
@@ -1083,7 +1100,7 @@ function auditView(d) {
 }
 
 function imagesView() {
-  const d = S.decks.find(x => x.id === S.imgId), waiting = d.cards.filter(c => c.sheet && !c.image).length, wantsSheets = d.cards.some(c => c.sheet);
+  const d = S.decks.find(x => x.id === S.imgId), waiting = d.cards.filter(c => (c.sheet && !c.image) || (c.sheet2 && !c.image2)).length, wantsSheets = d.cards.some(c => c.sheet || c.sheet2);
   return `<button class="link" data-action="teacher">← ${t('eBack')}</button>
     <h1>${t('imgTitle')}</h1><p class="lead" lang="${d.lang}">${esc(d.name)}</p>
     ${deckTabs(d, 'images')}
@@ -1099,7 +1116,7 @@ function imagesView() {
     ${S.loose.length ? `<section class="card loose"><img class="illus" src="${esc(S.loose[0])}" alt=""><p><b>${t('imgLoose')}</b> <span class="meta">(${S.loose.length})</span></p>
       <button type="button" class="link" data-action="skip-image">${t('imgSkip')}</button></section>` : ''}
     <ul class="imggrid">${d.cards.map(c => `<li><button type="button" class="imgtile" data-action="assign-image" data-id="${c.id}" style="--th:${hue(c.theme)}" ${S.loose.length ? '' : 'disabled'}>
-      ${c.image ? `<img src="${esc(c.image)}" alt="">` : '<span class="swatch"></span>'}<span lang="${d.lang}">${esc(c.bare)}</span></button></li>`).join('')}</ul>
+      ${c.image && faceOf(c, 1) !== c.image ? `<span class="pair"><img src="${esc(c.image)}" alt=""><img src="${esc(faceOf(c, 1))}" alt=""></span>` : c.image ? `<img src="${esc(c.image)}" alt="">` : '<span class="swatch"></span>'}<span lang="${d.lang}">${esc(c.bare)}</span></button></li>`).join('')}</ul>
     <button class="primary" data-action="teacher">${t('imgDone')}</button>`;
 }
 
@@ -1210,12 +1227,18 @@ function cardView() {
       ${GENDERED_LANGS.includes(d.lang) ? `<label>${t('fGender')} <select name="gender">${[['', art ? t('genArt', t('gen_' + art)) : t('genNone')], ['m', t('gen_m')], ['f', t('gen_f')], ['mf', t('gen_mf')]].map(([v, label]) => opt(v, c.gender || '', label)).join('')}</select></label>
       <p class="sethint">${t('fGenderHint')}</p>` : ''}
       ${c.doubt ? field('doubt', t('fDoubt'), c.doubt) : ''}
-      <fieldset><legend>${t('fImg')}</legend>
+      <fieldset><legend data-img1>${secondOf(c.word, c.pos, d.lang) ? t('fImg2', esc(pairOf(c.word, c.pos, d.lang)[0])) : t('fImg')}</legend>
         <img class="illus" data-preview="image" src="${esc(S.draft.image || '')}" alt="" ${S.draft.image ? '' : 'hidden'}>
         <input type="file" data-file="image" accept="image/*" aria-label="${t('fImg')}">
         <div data-literal${S.draft.image && canBeLiteral(kindOf(c)) ? '' : ' hidden'}><label class="pick"><input type="checkbox" name="literal"${c.literal && canBeLiteral(kindOf(c)) ? ' checked' : ''}> <span>${t('fImgLiteral')}</span></label>
         <p class="sethint">${t('fImgLiteralHint')}</p></div>
         <button type="button" class="link" data-action="clear" data-key="image">${t('remove')}</button></fieldset>
+      <fieldset data-img2${secondOf(c.word, c.pos, d.lang) ? '' : ' hidden'}><legend>${t('fImg2', esc(secondOf(c.word, c.pos, d.lang)))}</legend>
+        <img class="illus" data-preview="image2" src="${esc(S.draft.image2 || '')}" alt="" ${S.draft.image2 ? '' : 'hidden'}>
+        <input type="file" data-file="image2" accept="image/*" aria-label="${t('fImg2', esc(secondOf(c.word, c.pos, d.lang)))}">
+        <p class="sethint">${t('fImg2Hint')}</p>
+        <button type="button" class="link" data-action="clear" data-key="image2">${t('remove')}</button></fieldset>
+      <p class="banner warn" data-img2gone${!secondOf(c.word, c.pos, d.lang) && S.draft.image2 ? '' : ' hidden'}>${t('fImg2Gone')}</p>
       <fieldset><legend>${t('fAudio')}</legend>
         <p class="meta" data-preview="audio">${S.draft.audio ? '🔊 ✓' : '—'}</p>
         <input type="file" data-file="audio" accept="audio/*" aria-label="${t('fAudio')}">
@@ -1234,7 +1257,7 @@ async function saveCard(form) {
   const data = { word: v('word'), definition: v('definition') || undefined, translations, examples: v('examples').split(/\n+/).map(x => x.trim()).filter(Boolean),
     situation: v('situation') || undefined, distractors: v('distractors').split('|').map(x => x.trim()).filter(Boolean),
     theme: v('theme') || undefined, register: v('register') || undefined, family: v('family') || undefined, ipa: v('ipa') || undefined, pos: withAlso(v('pos'), !!form.also?.checked) || undefined, gender: v('gender') || undefined, doubt: v('doubt') || undefined, literal: (!!form.literal?.checked && !!safeUrl(S.draft.image) && canBeLiteral(kindOf({ pos: v('pos') }))) || undefined,
-    image: safeUrl(S.draft.image) || undefined, audio: safeUrl(S.draft.audio) || undefined };
+    image: safeUrl(S.draft.image) || undefined, image2: (secondOf(v('word'), v('pos'), d.lang) && safeUrl(S.draft.image2)) || undefined, audio: safeUrl(S.draft.audio) || undefined };
   d.demo = false;      // une fiche modifiée : ce n'est plus la démonstration d'origine, elle ne sera jamais remplacée
   const old = d.byId[S.cardId];
   if (old) { delete old.marks; Object.assign(old, data); } else d.cards.push({ id: 'c' + hash(data.word + Date.now()), extra: {}, ...data });
@@ -1260,7 +1283,7 @@ async function attach(input) {
   if (kind === 'packet') return importPacket({ files: [...input.files], home: true });
   if (kind === 'backup') return restoreBackup(file);
   try {
-    if (kind === 'image') S.draft.image = await imageToDataURL(file);
+    if (kind === 'image' || kind === 'image2') S.draft[kind] = await imageToDataURL(file);
     else {
       if (file.size > 600 * 1024) return toast(t('tooBig', 600));
       S.draft.audio = await blobToDataURL(file);
@@ -1279,8 +1302,10 @@ async function addLoose(files) {
       if (f.size > 12 * 1024 * 1024) { bad++; continue; }
       const url = safeUrl(await imageToDataURL(f)), name = squash(stem(f.name));
       if (!/^data:image\//.test(url)) { bad++; continue; }
-      const c = name && d.cards.find(c => [c.key, noArt(c.key)].map(squash).includes(name));
-      if (c) { c.image = url; n++; } else wait.push(url);
+      // Un fichier nommé d'après la seconde forme d'un nom (« serveuse.png ») est l'image de cette forme.
+      const c = name && d.cards.find(c => [c.key, noArt(c.key)].map(squash).includes(name));      // la fiche qui porte exactement ce mot passe d'abord
+      const second = !c && name && d.cards.find(c => { const s = secondOf(c.word, c.pos, d.lang); return s && [s, noArt(norm(s))].map(squash).includes(name); });
+      if (c) { c.image = url; n++; } else if (second) { second.image2 = url; n++; } else wait.push(url);
     } catch { bad++; }
   }
   await saveDecks();
@@ -1303,6 +1328,7 @@ async function addSheets(files) {
 function showDraft() {
   const img = app.querySelector('[data-preview=image]'), au = app.querySelector('[data-preview=audio]');
   if (img) { img.hidden = !S.draft.image; img.src = S.draft.image || ''; }
+  const img2 = app.querySelector('[data-preview=image2]'); if (img2) { img2.hidden = !S.draft.image2; img2.src = S.draft.image2 || ''; syncSecond(img2.closest('form')); }
   if (au) au.textContent = S.draft.audio ? '🔊 ✓' : '—';
   syncLiteral(img?.closest('form'));
 }
@@ -1524,9 +1550,13 @@ const regNote = c => `<details class="reginfo"><summary><span class="chip">${reg
   <div class="regbox"><p>${t('regIntro')}</p><dl>${REGISTERS.map(r => `<dt${r === c.register ? ' class="on"' : ''}>${t(regKey(r))}</dt><dd>${t(regKey(r) + 'Def')}</dd>`).join('')}</dl></div></details>`;
 // « Aussi auxiliaire », « Aussi verbe » : l'autre nature du mot, avant le registre (ouvert, celui-ci prend toute la largeur).
 const chips = c => `<div class="chips">${c.theme ? `<span class="chip theme">${esc(c.theme)}</span>` : ''}${alsoOf(c) ? `<span class="chip">${t('also_' + alsoOf(c))}</span>` : ''}${c.register ? regNote(c) : ''}</div>`;
-const illus = c => (c.image ? `<img class="illus" src="${esc(c.image)}" alt="">` : '');
+// Image par forme : l'image de la forme que la question montre ou demande (a.nth) ; à défaut, la première.
+const face = (c, a) => faceOf(c, a?.nth);
+const illus = (c, a) => (face(c, a) ? `<img class="illus" src="${esc(face(c, a))}" alt="">` : '');
+// À la découverte d'un nom à deux formes, les deux images, dans l'ordre des deux formes.
+const duo = (c, lang) => (c.image && faceOf(c, 1) !== c.image && formsOf(c, lang).length === 2 ? `<div class="twoforms"><img class="illus" src="${esc(c.image)}" alt=""><img class="illus" src="${esc(faceOf(c, 1))}" alt=""></div>` : illus(c));
 // Image d'appui, plus petite : partout où l'indice donné est le sens du mot, l'image l'accompagne.
-const pic = c => (c.image ? `<img class="illus mid" src="${esc(c.image)}" alt="">` : '');
+const pic = (c, a) => (face(c, a) ? `<img class="illus mid" src="${esc(face(c, a))}" alt="">` : '');
 // Phrase avec le mot étudié en gras.
 const boldIn = (text, cloze, lang) => `<span lang="${lang}">${cloze ? clozeParts(cloze).map(p => (p.blank ? `<b class="target">${esc(p.text)}</b>` : esc(p.text))).join('') : esc(text)}</span>`;
 
@@ -1540,7 +1570,7 @@ function introView(card, lang, ex = 0) {
   const shown = card.examples[Number.isInteger(ex) ? ex : 0] ?? card.examples[0];      // la première phrase, sauf fuite vers un mot attendu (session.js)
   return `<div class="card study intro" style="--th:${hue(card.theme)}">
     <p class="kicker">${t('newCard')}</p>
-    ${illus(card)}
+    ${duo(card, lang)}
     <h2 class="word" lang="${lang}">${esc(card.word)} ${listenBtn(card)}</h2>
     ${card.ipa ? `<p class="ipa">${esc(card.ipa)}</p>` : ''}
     ${chips(card)}
@@ -1571,7 +1601,7 @@ function activityView(step, lang) {
   const gate = () => `<div class="gate"><p>${t('gateWord')}</p>
     <div class="row"><button class="primary" data-action="reveal" autofocus>${t('reveal')}</button>${skip}</div></div>`;
   const choice = () => (a.gated && !S.gate && !fb ? gate() : options());
-  const hint = `<div class="hint"><span class="tag">${t('hint')}</span>${card.image ? `<img class="hintimg" src="${esc(card.image)}" alt="">` : ''}${sense(card, lang, 'hintdef')}</div>`;
+  const hint = `<div class="hint"><span class="tag">${t('hint')}</span>${face(card, a) ? `<img class="hintimg" src="${esc(face(card, a))}" alt="">` : ''}${sense(card, lang, 'hintdef')}</div>`;
   let body;
   if (a.type === 'qcm') body = `<p class="question">${t('qMeaning')}</p><h2 class="word" lang="${lang}">${esc(card.bare)} ${listenBtn(card)}</h2>${options()}`;
   else if (a.type === 'listen') body = `<p class="question">${t('qListen')}</p>${ear}${fb ? `<h2 class="word" lang="${lang}">${esc(card.bare)}</h2>` : ''}${options()}${quiet}`;
@@ -1579,10 +1609,10 @@ function activityView(step, lang) {
     // Oral : l'étudiant dit la phrase entière, qu'il a sous les yeux ; il écoute ensuite le modèle, compare avec sa voix,
     // puis répète en même temps que la voix (shadowing). Tout porte sur la même phrase, du début au retour.
     const can = !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder) && !L.noMic, phrase = `<p class="saythis">${boldIn(a.model, a.cloze, lang)}</p>`;
-    body = !L.phase && !fb ? `<p class="question">${t('qSpeak')}</p>${pic(card)}${phrase}
+    body = !L.phase && !fb ? `<p class="question">${t('qSpeak')}</p>${pic(card, a)}${phrase}
         <div class="stack">${L.recording ? `<button class="primary rec on" data-action="rec-stop">${ICON.stop} ${t('recStop')}</button>` : `${can ? `<button class="primary rec" data-action="rec-start">${ICON.mic} ${t('recStart')}</button>` : ''}<button class="${can ? 'secondary' : 'primary'}" data-action="reveal-self">${t('saidIt')}</button>`}</div>
         ${L.recording ? `<p class="again" role="status">${t('recOn')}</p>` : `<p class="sethint oral">${t(can ? 'recHint' : 'noRecHint')}</p>`}${quiet}`
-      : `<p class="question">${t('qSpeakCheck')}</p>${pic(card)}${phrase}
+      : `<p class="question">${t('qSpeakCheck')}</p>${pic(card, a)}${phrase}
         <ol class="steps">
           <li><span class="meta">${t('stepModel')}</span><button type="button" class="secondary" data-action="say-sentence">${ICON.sound} ${t('hearModel')}</button></li>
           ${L.rec ? `<li><span class="meta">${t('stepMine')}</span><audio controls src="${esc(L.rec)}"></audio></li>` : ''}
@@ -1591,12 +1621,12 @@ function activityView(step, lang) {
         ${fb ? '' : selfRow}`;
   } else if (a.type === 'recall') {
     // Rappel de tête : dernier recours quand la fiche ne peut être ni choisie parmi des mots de sa catégorie, ni écrite.
-    body = !L.phase && !fb ? `<p class="question">${t('qRecall')}</p>${illus(card)}${sense(card, lang, 'def big')}
+    body = !L.phase && !fb ? `<p class="question">${t('qRecall')}</p>${illus(card, a)}${sense(card, lang, 'def big')}
         <div class="row"><button class="primary" data-action="reveal-self">${t('seeAnswer')}</button>${skip}</div>`
-      : `<p class="question">${t('qRecallCheck')}</p>${pic(card)}<h2 class="word" lang="${lang}">${esc(card.bare)} ${listenBtn(card)}</h2>${sense(card, lang)}${fb ? '' : selfRow}`;
+      : `<p class="question">${t('qRecallCheck')}</p>${pic(card, a)}<h2 class="word" lang="${lang}">${esc(card.bare)} ${listenBtn(card)}</h2>${sense(card, lang)}${fb ? '' : selfRow}`;
   } else if (a.type === 'sentence') {
     // Phrase libre : l'étudiant compose sa phrase, puis la compare aux phrases modèles et se juge lui-même.
-    body = !L.phase && !fb ? `<p class="question">${t('qSentence')}</p>${pic(card)}<h2 class="word" lang="${lang}">${esc(card.bare)} ${listenBtn(card)}</h2>${sense(card, lang)}
+    body = !L.phase && !fb ? `<p class="question">${t('qSentence')}</p>${pic(card, a)}<h2 class="word" lang="${lang}">${esc(card.bare)} ${listenBtn(card)}</h2>${sense(card, lang)}
         <label class="mysentence">${t('mySentence')}<textarea name="mine" rows="2" lang="${lang}" autocomplete="off" autocapitalize="sentences" spellcheck="false" data-keep="mine">${esc(L.mine || '')}</textarea></label>
         ${keyRow(S.session.deck, lang)}
         <div class="row"><button class="primary" data-action="reveal-self">${t('seeModel')}</button>${skip}</div>`
@@ -1604,9 +1634,9 @@ function activityView(step, lang) {
         <ul class="models">${a.models.map((m, i) => `<li><button type="button" class="icon small" data-action="say-model" data-i="${i}" aria-label="${t('listen')}">${ICON.sound}</button> ${boldIn(m, a.modelClozes?.[i], lang)}</li>`).join('')}</ul>
         ${fb ? '' : selfRow}`;
   }
-  else if (a.type === 'qcm-rev') body = `<p class="question">${t('qWord')}</p>${illus(card)}${sense(card, lang, 'def big')}${choice()}`;
+  else if (a.type === 'qcm-rev') body = `<p class="question">${t('qWord')}</p>${illus(card, a)}${sense(card, lang, 'def big')}${choice()}`;
   else if (a.type === 'cloze-choice') body = `<p class="question">${t('qCloze')}</p>${sentence(a.cloze, lang, !!fb)}${hint}${choice()}`;
-  else if (a.type === 'situation') body = `<p class="question">${t('qSituation')}</p>${pic(card)}<p class="situation">${esc(a.situation)}</p>${options()}`;
+  else if (a.type === 'situation') body = `<p class="question">${t('qSituation')}</p>${pic(card, a)}<p class="situation">${esc(a.situation)}</p>${options()}`;
   else if (a.type === 'order') {
     const picked = L.picked || [], lock = L.lock || 0, by = k => a.chunks.find(c => c.k === k);
     // Dans la phrase en construction, le premier morceau reçoit sa majuscule et la ponctuation s'ajoute toute seule :
@@ -1614,7 +1644,7 @@ function activityView(step, lang) {
     const up = x => x.charAt(0).toUpperCase() + x.slice(1);
     const chip = (c, fixed, first) => `<button type="button" class="chunk${fixed ? ' locked' : ''}" data-action="chunk" data-k="${c.k}" lang="${lang}" ${fb || fixed ? 'disabled' : ''}>${esc(first ? up(c.text) : c.text)}</button>`;
     const punct = x => (x ? `<span class="punct" lang="${lang}">${esc(x)}</span>` : '');
-    body = `<p class="question">${t('qOrder')}</p>${pic(card)}
+    body = `<p class="question">${t('qOrder')}</p>${pic(card, a)}
       <div class="line" data-zone="line" role="group" aria-label="${t('yourSentence')}">${fb ? `<span lang="${lang}">${esc(a.answer)}</span>` : picked.length ? punct(a.lead) + picked.map((k, i) => chip(by(k), i < lock, i === 0)).join('') + punct(a.tail) : `<span class="placeholder">${t('tapWords')}</span>`}</div>
       ${fb ? '' : `<div class="bank" data-zone="bank">${a.chunks.filter(c => !picked.includes(c.k)).map(c => chip(c)).join('')}</div>
       ${L.again ? `<p class="again" role="status">${t('orderAgain')}</p>` : ''}
@@ -1629,8 +1659,8 @@ function activityView(step, lang) {
       ${fb ? '' : `<div class="row"><button class="primary">${t('validate')}</button>${skip}</div>`}</form>`;
     if (a.type === 'cloze-type') body = `<p class="question">${t('qClozeType')}</p>${sentence(a.cloze, lang, !!fb)}${hint}${typed}`;
     else if (a.type === 'listen-type') body = `<p class="question">${t('qListenType')}</p>${ear}${typed}${quiet}`;
-    else if (a.type === 'situation-type') body = `<p class="question">${t('qSitType')}</p>${pic(card)}<p class="situation">${esc(a.situation)}</p>${sentence(a.cloze, lang, !!fb)}${typed}`;
-    else if (a.type === 'type') body = `<p class="question">${a.ask === 'm' || a.ask === 'f' ? t(a.art ? 'qTypeArtAsk' : 'qTypeAsk', `<b class="formword">${t('ask_' + a.ask)}</b>`) : t(a.art ? 'qTypeArt' : 'qType')}</p>${illus(card)}${sense(card, lang, 'def big')}${typed}`;
+    else if (a.type === 'situation-type') body = `<p class="question">${t('qSitType')}</p>${pic(card, a)}<p class="situation">${esc(a.situation)}</p>${sentence(a.cloze, lang, !!fb)}${typed}`;
+    else if (a.type === 'type') body = `<p class="question">${a.ask === 'm' || a.ask === 'f' ? t(a.art ? 'qTypeArtAsk' : 'qTypeAsk', `<b class="formword">${t('ask_' + a.ask)}</b>`) : t(a.art ? 'qTypeArt' : 'qType')}</p>${illus(card, a)}${sense(card, lang, 'def big')}${typed}`;
     else body = `<p class="question">${t('qNumber')}</p><h2 class="word" lang="${lang}">${esc(card.bare)} ${listenBtn(card)}</h2>${typed}`;
   }
   return `<div class="card study" style="--th:${hue(card.theme)}">${body}</div>${fb ? feedbackView(step, lang) : ''}`;
@@ -1711,7 +1741,7 @@ function feedbackView(step, lang) {
       ${explain ? `<p class="explain">${esc(explain)}</p>` : ''}${note ? `<p class="explain">${esc(note)}</p>` : ''}
       ${sp && !same ? `<p class="spelling" lang="${lang}">${marked}</p>` : ''}</div>
     <div class="fiche">
-      <p class="recap${same ? ' spelling' : ''}">${card.image ? `<img class="recapimg" src="${esc(card.image)}" alt="">` : ''}<b lang="${lang}">${same ? marked : esc(card.word)}</b> ${listenBtn(card)}</p>
+      <p class="recap${same ? ' spelling' : ''}">${face(card, a) ? `<img class="recapimg" src="${esc(face(card, a))}" alt="">` : ''}<b lang="${lang}">${same ? marked : esc(card.word)}</b> ${listenBtn(card)}</p>
       ${meaning(card, help) ? sense(card, lang, 'def fichedef') : ''}
       ${exs.map(e => `<p class="example">${boldIn(e, card.clozes.find(c => c.text === flat(e)), lang)}</p>`).join('')}</div>
     ${nextBtn()}
@@ -1724,7 +1754,7 @@ function feedbackView(step, lang) {
     ${explain ? `<p class="explain">${esc(explain)}</p>` : ''}
     ${note ? `<p class="explain">${esc(note)}</p>` : ''}
     ${sp ? `<p class="spelling" lang="${lang}">${esc(sp[0])}<mark>${esc(sp[1])}</mark>${esc(sp[2])}</p>` : ''}
-    <p class="recap">${card.image ? `<img class="recapimg" src="${esc(card.image)}" alt="">` : ''}<b lang="${lang}">${esc(card.word)}</b> ${listenBtn(card)}</p>
+    <p class="recap">${face(card, a) ? `<img class="recapimg" src="${esc(face(card, a))}" alt="">` : ''}<b lang="${lang}">${esc(card.word)}</b> ${listenBtn(card)}</p>
     ${sense(card, lang, 'recapdef')}
     ${ex ? `<p class="example" lang="${lang}"><span class="meta">${t('example')}${colon()}</span> ${esc(ex)}</p>` : ''}
     <p class="meta">${[move, when].filter(Boolean).join(' ')}</p>
@@ -2080,9 +2110,9 @@ app.addEventListener('click', e => {
   else if (action === 'edit') { if (!TEACHER || !S.decks.some(d => d.id === id)) return; S.editId = id; S.view = 'edit'; if (b.closest('form')) S.notice = null; window.scrollTo?.(0, 0); render(); }
   else if (action === 'fix-card') {      // depuis le contrôle du paquet : ouvre la fiche du mot touché
     const dk = S.decks.find(x => x.id === b.dataset.deck); if (!TEACHER || !dk || !Object.hasOwn(dk.byId, id)) return;
-    const c = dk.byId[id]; S.editId = dk.id; S.cardId = id; S.draft = { image: c.image, audio: c.audio }; S.notice = null; S.view = 'card'; window.scrollTo?.(0, 0); render();
+    const c = dk.byId[id]; S.editId = dk.id; S.cardId = id; S.draft = { image: c.image, image2: c.image2, audio: c.audio }; S.notice = null; S.view = 'card'; window.scrollTo?.(0, 0); render();
   }
-  else if (action === 'card') { if (!TEACHER || !editing()) return; const c = Object.hasOwn(editing().byId, id) ? editing().byId[id] : undefined; S.cardId = id; S.draft = { image: c?.image, audio: c?.audio }; S.notice = null; S.view = 'card'; window.scrollTo?.(0, 0); render(); }
+  else if (action === 'card') { if (!TEACHER || !editing()) return; const c = Object.hasOwn(editing().byId, id) ? editing().byId[id] : undefined; S.cardId = id; S.draft = { image: c?.image, image2: c?.image2, audio: c?.audio }; S.notice = null; S.view = 'card'; window.scrollTo?.(0, 0); render(); }
   else if (action === 'clear') { S.draft[b.dataset.key] = undefined; const f = b.closest('form'), u = f[b.dataset.key + 'Url']; if (u) u.value = ''; for (const i of f.querySelectorAll('input[type=file][data-file]')) if (i.dataset.file === b.dataset.key) i.value = ''; showDraft(); }      // le champ de fichier est vidé aussi : sans cela, rechoisir le même fichier ne ferait rien
   else if (action === 'test-audio') { const f = b.closest('form'); speak({ word: f.word.value, audio: safeUrl(S.draft.audio) }, editing().lang); }
   else if (action === 'del-card') {
@@ -2259,9 +2289,11 @@ app.addEventListener('change', e => {
   if (S.locked || sbBusy) return;
   if (e.target.dataset.file) return attach(e.target);
   if (e.target.dataset.remind) { if (S.sandbox) { e.target.value = (S.remind && S.remind.time) || '18:00'; return toast(t('sbNoRemind')); } S.remind = { ...S.remind, time: e.target.value || '18:00' }; return saveSettings(); }      // en mode essai, les vrais rappels de l'appareil ne changent pas
+  if (e.target.name === 'word' && e.target.form?.dataset.submit === 'card') syncSecond(e.target.form);      // la seconde image suit le mot (deux formes ou une seule)
   if (e.target.dataset.pos !== undefined) {      // la case « aussi… » n'existe que pour un verbe, un auxiliaire ou un modal
     const box = e.target.form?.querySelector('[data-also]'), dual = dualOf(e.target.value);
     if (box) { box.hidden = !dual; box.querySelector('input').checked = false; if (dual) box.querySelector('span').textContent = t(dual === 'verbe' ? 'fAlsoVerb' : 'fAlsoAux'); }
+    syncSecond(e.target.form);       // la seconde image suit la catégorie et le mot
     syncLiteral(e.target.form);      // la case de l'image littérale suit la catégorie et l'image ; la coche est gardée si l'on ne fait que traverser une autre catégorie, l'enregistrement la retire pour un nom ou sans image
     const line = e.target.form?.querySelector('[data-kindline]'), text = e.target.value ? kindLine(kindOf({ pos: e.target.value }), editing()?.lang) : '';
     if (line) { line.innerHTML = text; line.hidden = !text; }      // kindLine ne rend que des textes de l'appli, échappés : une catégorie inconnue, venue d'un paquet, n'a pas d'exemple
