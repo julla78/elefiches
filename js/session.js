@@ -577,9 +577,22 @@ export function buildActivity(deck, card, box, rnd = Math.random, { force = null
 }
 
 // Tableau d'association (mots et sens) et banque de mots : formes à plusieurs fiches, sans effet sur les boîtes.
-function matchStep(deck, ids, rnd) {
-  const pairs = ids.map(id => deck.byId[id]).map(c => ({ id: c.id, word: c.bare, meaning: gloss(c, deck.help) || meaning(c, deck.help) }));
-  return { card: deck.byId[ids[0]], activity: { type: 'match', multi: true, left: shuffle(pairs, rnd), right: shuffle(pairs, rnd) } };
+// Un sens en trop (décision du 1er décembre 2026) : avec autant de sens que de mots, la dernière paire serait donnée. Le
+// sens ajouté vient d'une autre fiche de la même catégorie, la plus proche possible des mots du tableau (début, thème), jamais
+// une voisine ni un sens presque identique à l'un de ceux du tableau : il doit pouvoir tromper sans être une seconde bonne
+// réponse. Si le paquet n'a aucune fiche qui convienne, un mot du tableau est retiré et son sens reste : il y a toujours un
+// sens de plus que de mots. Le tableau est réussi quand tous les mots sont associés ; le sens en trop reste seul.
+export function matchStep(deck, ids, rnd) {
+  const sense = c => gloss(c, deck.help) || meaning(c, deck.help);
+  let cards = ids.map(id => deck.byId[id]);
+  const lead = cards[0], fits = c => !ids.includes(c.id) && kindOf(c) === kindOf(lead) && !!sense(c)
+    && !cards.some(m => m.neighbours?.includes(c.id) || c.neighbours?.includes(m.id) || sameSense(sense(c), sense(m)));
+  const near = shuffle(deck.cards.filter(fits), rnd).map((c, k) => ({ c, k, v: alike(deck, lead, c, lead.bare, c.bare) })).sort((x, y) => y.v - x.v || x.k - y.k).slice(0, 3).map(x => x.c);
+  let spare = null;
+  if (near.length) { const c = pick(near, rnd); spare = { id: '+' + c.id, meaning: sense(c), spare: true }; }
+  else if (cards.length >= 3) { const out = cards[cards.length - 1]; cards = cards.slice(0, -1); spare = { id: '+' + out.id, meaning: sense(out), spare: true }; }
+  const pairs = cards.map(c => ({ id: c.id, word: c.bare, meaning: sense(c) }));
+  return { card: lead, activity: { type: 'match', multi: true, left: shuffle(pairs, rnd), right: shuffle(spare ? [...pairs, spare] : pairs, rnd), spare: !!spare } };
 }
 function bankStep(deck, ids, pool, rnd) {
   const items = ids.map(id => deck.byId[id]).map(c => { const cloze = c.clozes.find(x => !x.multi); return { id: c.id, cloze, answer: lowerFirst(cloze.answer, c.word) }; });

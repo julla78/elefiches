@@ -1766,10 +1766,10 @@ function activityView(step, lang) {
 function matchView(step, lang) {
   const a = step.activity, L = S.local || {}, done = L.done || [];
   const tile = (p, side) => {
-    const ok = done.includes(p.id), sel = L.sel?.side === side && L.sel.id === p.id, bad = (L.bad || []).includes(side + p.id);
-    return `<button type="button" class="tile${ok ? ' ok' : ''}${sel ? ' sel' : ''}${bad ? ' bad' : ''}" data-action="match" data-side="${side}" data-id="${p.id}" aria-pressed="${sel}" ${ok ? 'disabled' : ''} ${side === 'l' ? `lang="${lang}"` : ''}>${esc(side === 'l' ? p.word : p.meaning)}${ok ? ' <span class="mark">✓</span>' : bad ? ' <span class="mark">✗</span>' : ''}</button>`;
+    const ok = done.includes(p.id), sel = L.sel?.side === side && L.sel.id === p.id, bad = (L.bad || []).includes(side + p.id), left = !!p.spare && done.length === a.left.length;      // le sens en trop, une fois tous les mots associés
+    return `<button type="button" class="tile${ok ? ' ok' : ''}${sel ? ' sel' : ''}${bad ? ' bad' : ''}${left ? ' spare' : ''}" data-action="match" data-side="${side}" data-id="${esc(p.id)}" aria-pressed="${sel}" ${ok || left ? 'disabled' : ''} ${side === 'l' ? `lang="${lang}"` : ''}>${esc(side === 'l' ? p.word : p.meaning)}${ok ? ' <span class="mark">✓</span>' : bad ? ' <span class="mark">✗</span>' : ''}</button>`;
   };
-  return `<div class="card study" style="--th:${hue(step.card.theme)}"><p class="question">${t('qMatch')}</p>
+  return `<div class="card study" style="--th:${hue(step.card.theme)}"><p class="question">${t('qMatch')}${a.spare ? ' ' + t('qMatchSpare') : ''}</p>
     <div class="matchgrid"><div>${a.left.map(p => tile(p, 'l')).join('')}</div><div>${a.right.map(p => tile(p, 'r')).join('')}</div></div></div>${S.feedback ? feedbackView(step, lang) : ''}`;
 }
 

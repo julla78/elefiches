@@ -27,6 +27,7 @@ import { cleanFirst, echoIn } from '../js/session.js';
 import { STR as STR_FU } from '../js/i18n.js';
 // Lot « Faux amis » : groupes synchrones et légers, pour la même raison.
 import { normFriend, normFriends, friendReady, friendLang } from '../js/deck.js';
+import { matchStep } from '../js/session.js';
 
 // État de fiche réaliste (tel que le calendrier le produit), pour les tests de sauvegarde.
 const st = (box, last, extra = {}) => ({ seen: true, box, lastOk: true, fsrs: { state: 2, stability: 5, difficulty: 5, due: last + 86400000, last_review: last, reps: 1, lapses: 0, ...extra } });
@@ -265,7 +266,7 @@ t("défi d'étape : associer, compléter, employer ; aucune fiche ne bouge", () 
   const ch = new Challenge(demo, P, demo.cards.slice(0, 10), { rnd }); const kinds = []; let step;
   while ((step = ch.next())) {
     const a = step.activity; kinds.push(a.type);
-    if (a.type === 'match') { assert.ok(a.left.length >= 3 && a.left.length <= 5); assert.deepEqual(a.left.map(p => p.id).sort(), a.right.map(p => p.id).sort()); assert.equal(new Set(a.left.map(p => kindOf(demo.byId[p.id], demo.lang))).size, 1, 'association : une seule catégorie grammaticale'); }
+    if (a.type === 'match') { assert.ok(a.left.length >= 3 && a.left.length <= 5); assert.deepEqual(a.left.map(p => p.id).sort(), a.right.filter(p => !p.spare).map(p => p.id).sort()); assert.equal(a.right.length, a.left.length + 1, 'un sens de plus que de mots'); assert.equal(new Set(a.left.map(p => kindOf(demo.byId[p.id], demo.lang))).size, 1, 'association : une seule catégorie grammaticale'); }
     if (a.type === 'bank') { assert.equal(a.items.length, 4); assert.equal(a.bank.length, 6); for (const it of a.items) assert.ok(a.bank.includes(it.answer)); assert.equal(new Set(a.bank).size, 6); }
     ch.answer(step, a.type !== 'bank', undefined, a.type === 'bank' ? { missed: [a.items[0].id] } : {});
   }
@@ -2331,6 +2332,25 @@ t('faux amis et mots à ne pas confondre : une liste par langue, lue, bornée, e
   // L'étudiant ne lit jamais « faux ami » : aucun texte de sa note ni de son écran ne le dit.
   for (const L of ['fr', 'en', 'es']) for (const k of ['ffWarn', 'ffLine', 'ffSame', 'ffOther', 'lgTitle', 'lgLead']) assert.ok(!/faux ami|false friend|falso amigo/i.test(STR_FU[L][k]), L + ' ' + k);
   assert.equal(STR_FU.fr.ffTag, undefined); assert.equal(STR_FU.fr.ffChosen, undefined);
+});
+
+t('appariement : toujours un sens de plus que de mots, pris à une fiche de la même catégorie (décision du 1er décembre 2026)', () => {
+  const noun = (w, def) => ({ id: w, word: 'Un ' + w, pos: 'nom', gender: 'm', definition: def, examples: ['Voici un [' + w + '].'] });
+  const verb = (w, def) => ({ id: w, word: w, pos: 'verbe', definition: def, examples: ['Il faut [' + w + '] ici.'] });
+  const big = prepare({ name: 'p (A2)', lang: 'fr', level: 'A2', cards: [noun('bateau', 'Il va sur l’eau.'), noun('train', 'Il roule sur des rails.'), noun('vélo', 'Il a deux roues.'), noun('camion', 'Il porte des charges lourdes.'), noun('avion', 'Il vole dans le ciel.'), noun('métro', 'Il roule sous la ville.'), verb('partir', 'Quitter un lieu.'), verb('dormir', 'Se reposer la nuit.')] });
+  const idOf = (d, w) => d.cards.find(c => c.word === 'Un ' + w).id;
+  for (let i = 0; i < 40; i++) {
+    const ids = ['bateau', 'train', 'vélo', 'camion'].map(w => idOf(big, w)), { activity: a } = matchStep(big, ids, Math.random);
+    assert.equal(a.spare, true); assert.equal(a.left.length, 4); assert.equal(a.right.length, 5);
+    const extra = a.right.filter(p => p.spare); assert.equal(extra.length, 1); assert.ok(['avion', 'métro'].map(w => '+' + idOf(big, w)).includes(extra[0].id), 'même catégorie, hors du tableau : ' + extra[0].id);
+    assert.ok(!a.left.some(p => p.id === extra[0].id) && !a.right.some(p => !p.spare && p.meaning === extra[0].meaning), 'jamais une seconde bonne réponse');
+    assert.deepEqual(a.right.filter(p => !p.spare).map(p => p.id).sort(), [...ids].sort()); assert.equal(extra[0].word, undefined);
+  }
+  // Aucune autre fiche de la catégorie : un mot est retiré, son sens reste en trop.
+  const small = prepare({ name: 'q (A2)', lang: 'fr', level: 'A2', cards: [noun('bateau', 'Il va sur l’eau.'), noun('train', 'Il roule sur des rails.'), noun('vélo', 'Il a deux roues.'), verb('partir', 'Quitter un lieu.')] });
+  const { activity: b } = matchStep(small, ['bateau', 'train', 'vélo'].map(w => idOf(small, w)), Math.random);
+  assert.equal(b.left.length, 2); assert.equal(b.right.length, 3); assert.equal(b.spare, true); assert.equal(b.right.filter(p => p.spare)[0].id, '+' + idOf(small, 'vélo'));
+  for (const L of ['fr', 'en', 'es']) assert.ok(STR_FU[L].qMatchSpare && STR_FU[L].qMatch, L);
 });
 
 t('faux amis : le mot qui ressemble n’est jamais une proposition d’une question (piège abandonné le 30 novembre 2026)', () => {
