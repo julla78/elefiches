@@ -135,6 +135,7 @@ with sync_playwright() as p:
     did = page.evaluate(f"{deck(page, N)}.id"); page.click(f'[data-action=start][data-id="{did}"]'); page.wait_for_selector('[data-action=lang-go]')
     assert flat(page.inner_text('#app h1')) == 'Autres langues que je parle' and flat(page.inner_text('#app .banner.say')) == 'Touche les langues que tu parles.'
     assert [flat(x) for x in page.locator('[data-action=lang-pick]').all_inner_texts()] == ['Anglais', 'Espagnol']
+    assert flat(page.inner_text('[data-action=lang-none]')) == 'Autre' and page.get_attribute('[data-action=lang-none]', 'aria-pressed') == 'false'
     assert page.eval_on_selector_all('[data-action=lang-pick]', 'els => els.map(e => e.getAttribute("aria-pressed"))') == ['false', 'false']
     words = len(flat(page.inner_text('#app')).split()); assert words <= 25, f'écran des langues : {words} mots'
     assert not re.search(r'faux ami', flat(page.inner_text('#app')), re.I)
@@ -148,8 +149,12 @@ with sync_playwright() as p:
     page.locator('[data-action=lang-pick]', has_text='Anglais').click(); page.wait_for_timeout(100)
     assert page.eval_on_selector_all('[data-action=lang-pick]', 'els => els.map(e => e.getAttribute("aria-pressed"))') == ['true', 'false']
     page.screenshot(path=f'{out}/fa-3-autres-langues.png')
+    page.locator('[data-action=lang-pick]', has_text='Espagnol').click(); page.click('[data-action=lang-none]'); page.wait_for_timeout(100)
+    assert page.eval_on_selector_all('#app .placelist button', 'els => els.map(e => e.getAttribute("aria-pressed"))') == ['true', 'true', 'true']
+    page.screenshot(path=f'{out}/fa-3b-autre.png')
+    page.locator('[data-action=lang-pick]', has_text='Espagnol').click(); page.wait_for_timeout(100)
     page.click('[data-action=lang-go]'); until(page, f"!!{S}.session && !!window.__elefiches.step")
-    assert page.evaluate(f"[{S}.langs, {S}.langsAsked]") == [['en'], ['en', 'es']]
+    assert page.evaluate(f"[{S}.langs, {S}.langsAsked, {S}.langsOther]") == [['en'], ['en', 'es'], True], '« Autre » gardé, sans langue ajoutée'
 
     # « En fait » attend encore une question : la ligne, qui le contient, n'est pas montrée.
     assert page.evaluate(QUEUE, ['En fait']) == 1
@@ -196,8 +201,11 @@ with sync_playwright() as p:
     page.evaluate("document.querySelector('details.settings[data-k=set]').open = true"); page.wait_for_timeout(100)
     assert 'Autres langues que je parle' in flat(page.inner_text('details.settings[data-k=set]'))
     assert page.eval_on_selector_all('[data-action=lang-set]', 'els => els.map(e => [e.textContent.trim(), e.getAttribute("aria-pressed")])') == [['Anglais', 'true'], ['Espagnol', 'false']]
+    assert page.get_attribute('[data-action=lang-other]', 'aria-pressed') == 'true', '« Autre » retrouvé dans les réglages'
     page.locator('[data-action=lang-set]', has_text='Espagnol').click(); page.wait_for_timeout(200)
     assert page.evaluate(f"{S}.langs") == ['en', 'es']
+    page.click('[data-action=lang-other]'); page.wait_for_timeout(200); assert page.evaluate(f"{S}.langsOther") is False
+    page.click('[data-action=lang-other]'); page.wait_for_timeout(200); assert page.evaluate(f"{S}.langsOther") is True
     row = page.locator('details.settings[data-k=set]'); row.scroll_into_view_if_needed(); row.screenshot(path=f'{out}/fa-6-reglages.png')
     assert page.evaluate("document.documentElement.scrollWidth") <= 390
     # Le paquet ne redemande rien ; les deux langues donnent deux lignes.
@@ -214,6 +222,13 @@ with sync_playwright() as p:
     page.goto('about:blank'); page.goto(url); page.wait_for_selector('.deck'); page.evaluate(f"{S}.help = 'fr'")
     did = page.evaluate(f"{deck(page, 'Adverbs (A2)')}.id"); page.click(f'[data-action=start][data-id="{did}"]'); page.wait_for_selector('[data-action=lang-go]')
     assert page.eval_on_selector_all('[data-action=lang-pick]', 'els => els.map(e => [e.textContent.trim(), e.getAttribute("aria-pressed")])') == [['Français', 'true']], 'seule la langue nouvelle ; la langue des traductions est cochée d\'avance'
+    # « Autre » (2 décembre) : se coche avec les langues, sans rien décocher, et n'ajoute aucune langue.
+    PRESSED = "[...document.querySelectorAll('#app .placelist button')].map(e => [e.textContent.trim(), e.getAttribute('aria-pressed')])"
+    assert page.evaluate(PRESSED) == [['Français', 'true'], ['Autre', 'true']], '« Autre » déjà répondu : coché d\'avance'
+    page.click('[data-action=lang-none]'); page.wait_for_timeout(100)
+    assert page.evaluate(PRESSED) == [['Français', 'true'], ['Autre', 'false']]
+    page.click('[data-action=lang-none]'); page.wait_for_timeout(100)
+    assert page.evaluate(PRESSED) == [['Français', 'true'], ['Autre', 'true']]
     page.click('[data-action=lang-go]'); until(page, f"!!{S}.session && !!window.__elefiches.step")
     assert page.evaluate(f"[{S}.langs, {S}.langsAsked]") == [['en', 'es', 'fr'], ['en', 'es', 'fr']]
     assert page.evaluate(QUEUE, ['often']) == 1
@@ -235,6 +250,7 @@ with sync_playwright() as p:
     page.goto('about:blank'); page.goto(url); page.wait_for_selector('.deck')
     did = page.evaluate(f"{deck(page, 'Avec un plan (A2)')}.id"); page.click(f'[data-action=place][data-id="{did}"]'); page.wait_for_selector('[data-action=lang-go]')
     assert page.eval_on_selector_all('[data-action=lang-pick]', 'els => els.map(e => [e.textContent.trim(), e.getAttribute("aria-pressed")])') == [['Italien', 'false']]
+    assert page.get_attribute('[data-action=lang-none]', 'aria-pressed') == 'true', '« Autre » déjà répondu : coché d\'avance'
     page.click('[data-action=lang-go]'); until(page, f"{S}.view === 'place'"); page.wait_for_selector('.placelist [data-action=place-pick]')
     assert page.evaluate(f"[{S}.langs, {S}.langsAsked]") == [['en', 'es', 'fr'], ['en', 'es', 'fr', 'italien']], 'non cochée : demandée une fois, jamais parlée'
     page.wait_for_timeout(500)      # l'écriture des réglages dans le stockage du navigateur n'est pas instantanée : on la laisse finir avant de recharger

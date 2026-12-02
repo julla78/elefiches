@@ -29,7 +29,7 @@ const siteBase = () => location.origin + location.pathname.replace(/[^/]*\.html$
 const plainSp = s => String(s).replace(/\u00a0/g, ' ');      // espaces insécables de l'interface ramenées à des espaces simples
 const colon = () => (uiLang() === 'fr' ? '\u00a0:' : ':');      // « Exemple : » en français, « Example: » en anglais et en espagnol
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const S = { locked: GATED, lang: 'auto', minutes: 5, maxNew: 3, help: 'fr', sound: true, voice: true, remind: { time: '18:00', days: 'daily' }, savedAt: 0, decks: [], progress: {}, view: 'home', notice: null, toast: null, confirmReset: null, confirmDel: null, editId: null, cardId: null, draft: {}, local: null, gate: false, builder: { lang: 'fr', level: '', topic: '', count: 20, words: '', grid: '3x3', examples: 4 }, sheets: [], loose: [], perm: 0, sandbox: false, sbDays: 0, confirmSb: false, measure: emptyMeasure(), planId: null, stepAt: 0, langs: [], langsAsked: [], langsFor: null };
+const S = { locked: GATED, lang: 'auto', minutes: 5, maxNew: 3, help: 'fr', sound: true, voice: true, remind: { time: '18:00', days: 'daily' }, savedAt: 0, decks: [], progress: {}, view: 'home', notice: null, toast: null, confirmReset: null, confirmDel: null, editId: null, cardId: null, draft: {}, local: null, gate: false, builder: { lang: 'fr', level: '', topic: '', count: 20, words: '', grid: '3x3', examples: 4 }, sheets: [], loose: [], perm: 0, sandbox: false, sbDays: 0, confirmSb: false, measure: emptyMeasure(), planId: null, stepAt: 0, langs: [], langsAsked: [], langsOther: false, langsFor: null };
 // Langue des consignes et du feedback. En mode automatique : français jusqu'au niveau B1,
 // langue apprise à partir de B2 (règle fixée par la responsable du projet). L'étudiant peut toujours choisir lui-même.
 function uiLang() {
@@ -311,7 +311,7 @@ async function load() {
   const sb = TEACHER ? await store.get('essai') : null;      // l'interface étudiant ignore toujours le mode essai
   S.sandbox = !!(sb && typeof sb === 'object' && sb.on === true); S.sbDays = S.sandbox && typeof sb.days === 'number' && Number.isFinite(sb.days) ? Math.max(0, Math.min(36500, sb.days)) : 0;
   S.measure = cleanMeasure(await store.get(mkey()));      // vitesse et réussite mesurées sur cet appareil (plan personnel)
-  Object.assign(S, { lang: set.lang || 'auto', minutes: set.minutes || 5, maxNew: set.maxNew || 3, help: set.help || 'fr', sound: set.sound ?? true, voice: set.voice ?? true, remind: { time: '18:00', days: 'daily', ...(set.remind || {}) }, savedAt: set.savedAt || 0, langs: langList(set.langs), langsAsked: langList(set.langsAsked) });
+  Object.assign(S, { lang: set.lang || 'auto', minutes: set.minutes || 5, maxNew: set.maxNew || 3, help: set.help || 'fr', sound: set.sound ?? true, voice: set.voice ?? true, remind: { time: '18:00', days: 'daily', ...(set.remind || {}) }, savedAt: set.savedAt || 0, langs: langList(set.langs), langsAsked: langList(set.langsAsked), langsOther: set.langsOther === true });
   const saved = (await store.get('decks')) || [];
   // Un paquet abîmé dans le stockage ne doit pas empêcher les autres de s'ouvrir : il est laissé de côté.
   S.decks = (Array.isArray(saved) ? saved : []).flatMap(d => { try { return d && typeof d === 'object' ? [prepare(d)] : []; } catch (e) { console.error(e); return []; } });
@@ -372,7 +372,7 @@ function keepDoubts(deck) {
   for (const c of deck.cards) if (!c.doubt && Object.hasOwn(old.byId, c.id) && typeof old.byId[c.id].doubt === 'string') c.doubt = old.byId[c.id].doubt;
 }
 const saveDecks = () => store.set('decks', S.decks.map(serialize));
-const saveSettings = () => store.set('settings', { lang: S.lang, minutes: S.minutes, maxNew: S.maxNew, help: S.help, sound: S.sound, voice: S.voice, remind: S.remind, savedAt: S.savedAt, langs: S.langs, langsAsked: S.langsAsked });
+const saveSettings = () => store.set('settings', { lang: S.lang, minutes: S.minutes, maxNew: S.maxNew, help: S.help, sound: S.sound, voice: S.voice, remind: S.remind, savedAt: S.savedAt, langs: S.langs, langsAsked: S.langsAsked, langsOther: S.langsOther });
 // « Autres langues que je parle » : une liste courte de codes ou de noms de langue, relue champ par champ.
 function langList(v) { return [...new Set((Array.isArray(v) ? v : []).filter(x => typeof x === 'string' && /^[\p{L}\p{M} '’-]{1,30}$/u.test(x)))].slice(0, 20); }
 // Mode essai (espace enseignant seulement) : la progression d'essai est rangée sous une autre clé que la vraie.
@@ -857,7 +857,7 @@ function home() {
       ${setrow('appLang', seg('lang', S.lang, [['auto', t('auto')], ...Object.entries(LANG_NAMES)]))}
       <p class="sethint">${t('autoHint')}</p>
       ${setrow('help', seg('help', S.help, [['none', t('helpNone')], ...Object.entries(LANG_NAMES)]))}
-      ${S.langsAsked.length ? `<div class="setrow"><span>${t('lgTitle')}</span><div class="seg" role="group">${S.langsAsked.map(l => `<button type="button" data-action="lang-set" data-value="${esc(l)}" aria-pressed="${S.langs.includes(l)}">${esc(cap(langWord(l)))}</button>`).join('')}</div></div>` : ''}
+      ${S.langsAsked.length ? `<div class="setrow"><span>${t('lgTitle')}</span><div class="seg" role="group">${S.langsAsked.map(l => `<button type="button" data-action="lang-set" data-value="${esc(l)}" aria-pressed="${S.langs.includes(l)}">${esc(cap(langWord(l)))}</button>`).join('')}<button type="button" data-action="lang-other" aria-pressed="${S.langsOther}">${t('lgOther')}</button></div></div>` : ''}
       ${S.decks.some(d => !planned(d)) ? setrow('duration', seg('minutes', S.minutes, [3, 5, 10, 15].map(m => [m, t('min', m)]))) : ''}
       ${setrow('sound', seg('sound', S.sound ? '1' : '0', [['1', t('on')], ['0', t('off')]]))}
       ${setrow('voiceAuto', seg('voice', S.voice ? '1' : '0', [['1', t('onF')], ['0', t('offF')]]))}
@@ -1639,7 +1639,7 @@ const langsToAsk = deck => [...new Set(deck.cards.flatMap(c => (Array.isArray(c.
 function askLangs(deck, then) {
   const list = langsToAsk(deck); if (!list.length) return false;
   const help = helpFor(deck);
-  S.langsFor = { id: deck.id, ...then, list, pick: list.filter(l => l === help) }; S.view = 'langs'; S.notice = null; S.session = null; window.scrollTo?.(0, 0); render();
+  S.langsFor = { id: deck.id, ...then, list, pick: list.filter(l => l === help), none: S.langsOther }; S.view = 'langs'; S.notice = null; S.session = null; window.scrollTo?.(0, 0); render();
   return true;
 }
 function langsView() {
@@ -1647,7 +1647,7 @@ function langsView() {
   return `<button class="link" data-action="home">← ${t('back')}</button>
     <h1>${t('lgTitle')}</h1>
     <p class="banner say">${t('lgLead')}</p>
-    <ul class="placelist">${L.list.map(l => `<li><button type="button" class="pick" data-action="lang-pick" data-value="${esc(l)}" aria-pressed="${L.pick.includes(l)}">${esc(cap(langWord(l)))}</button></li>`).join('')}</ul>
+    <ul class="placelist">${L.list.map(l => `<li><button type="button" class="pick" data-action="lang-pick" data-value="${esc(l)}" aria-pressed="${L.pick.includes(l)}">${esc(cap(langWord(l)))}</button></li>`).join('')}<li><button type="button" class="pick" data-action="lang-none" aria-pressed="${!!L.none}">${t('lgOther')}</button></li></ul>
     <div class="stack"><button class="primary" data-action="lang-go">${t('next')}</button></div>`;
 }
 // Image d'appui, plus petite : partout où l'indice donné est le sens du mot, l'image l'accompagne.
@@ -2198,12 +2198,17 @@ app.addEventListener('click', e => {
   else if (action === 'teacher') { if (!TEACHER) return; if (S.session) S.session = null; S.view = 'teacher'; S.notice = null; S.confirmDel = null; window.scrollTo?.(0, 0); render(); }
   else if (action === 'set') applySetting(b.dataset.key, b.dataset.value);
   else if (action === 'lang-pick') { const L = S.view === 'langs' ? S.langsFor : null, l = b.dataset.value; if (!L || !L.list.includes(l)) return; L.pick = L.pick.includes(l) ? L.pick.filter(x => x !== l) : [...L.pick, l]; b.setAttribute('aria-pressed', String(L.pick.includes(l))); }
+  // « Autre » (demandes du 2 décembre 2026) : l'étudiant dit qu'il parle aussi d'autres langues. Il se coche avec les
+  // langues proposées, sans rien décocher, et n'ajoute aucune note. Gardé sur l'appareil (réglages), pour que l'étudiant
+  // le retrouve dans « Réglages » ; comme les langues, il n'entre pas dans la sauvegarde.
+  else if (action === 'lang-none') { const L = S.view === 'langs' ? S.langsFor : null; if (!L) return; L.none = !L.none; b.setAttribute('aria-pressed', String(L.none)); }
   else if (action === 'lang-go') {
     const L = S.view === 'langs' ? S.langsFor : null; if (!L) return;
-    S.langs = langList([...S.langs.filter(l => !L.list.includes(l)), ...L.pick]); S.langsAsked = langList([...S.langsAsked, ...L.list]);
+    S.langs = langList([...S.langs.filter(l => !L.list.includes(l)), ...L.pick]); S.langsAsked = langList([...S.langsAsked, ...L.list]); S.langsOther = !!L.none;
     S.langsFor = null; S.view = 'home'; saveSettings();
     if (L.go === 'place') openPlace(L.id); else startSession(L.id, L.force, L.mode);
   }
+  else if (action === 'lang-other') { S.langsOther = !S.langsOther; saveSettings(); render(); app.querySelector('[data-action=lang-other]')?.focus({ preventScroll: true }); }
   else if (action === 'lang-set') { const l = b.dataset.value; if (!S.langsAsked.includes(l)) return; S.langs = S.langs.includes(l) ? S.langs.filter(x => x !== l) : langList([...S.langs, l]); saveSettings(); render(); app.querySelector(`[data-action=lang-set][data-value="${CSS.escape(l)}"]`)?.focus({ preventScroll: true }); }
   else if (action === 'ff-add') { const box = b.closest('[data-friend]'), nxt = box?.querySelector('[data-ffblock][hidden]'); if (nxt) { nxt.hidden = false; nxt.querySelector('select')?.focus(); } if (box && !box.querySelector('[data-ffblock][hidden]')) b.hidden = true; }
   else if (action === 'rules') { S.view = 'rules'; window.scrollTo?.(0, 0); render(); }
