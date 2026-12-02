@@ -26,7 +26,7 @@ import { mentionFinder } from '../js/match.js';
 import { cleanFirst, echoIn } from '../js/session.js';
 import { STR as STR_FU } from '../js/i18n.js';
 // Lot « Faux amis » : groupes synchrones et légers, pour la même raison.
-import { normFriend, normFriends, friendReady, friendLang } from '../js/deck.js';
+import { normFriend, normFriends, friendReady, friendLang, deckLangs } from '../js/deck.js';
 import { matchStep } from '../js/session.js';
 
 // État de fiche réaliste (tel que le calendrier le produit), pour les tests de sauvegarde.
@@ -2332,6 +2332,29 @@ t('faux amis et mots à ne pas confondre : une liste par langue, lue, bornée, e
   // L'étudiant ne lit jamais « faux ami » : aucun texte de sa note ni de son écran ne le dit.
   for (const L of ['fr', 'en', 'es']) for (const k of ['ffWarn', 'ffLine', 'ffSame', 'ffOther', 'lgTitle', 'lgLead']) assert.ok(!/faux ami|false friend|falso amigo/i.test(STR_FU[L][k]), L + ' ' + k);
   assert.equal(STR_FU.fr.ffTag, undefined); assert.equal(STR_FU.fr.ffChosen, undefined);
+});
+
+t('faux amis : nom de langue stable, huit langues demandées par paquet, en-tête forgé lu vite (relecture de cybersécurité du 2 décembre 2026)', () => {
+  // Le nom d'une langue sort identique à chaque relecture, en trente caractères entiers au plus, sans espace au bord.
+  for (const l of ['İ'.repeat(40), '  langue très longue avec des espaces à la fin          x', 'a'.repeat(29) + ' b', 'ÉCOSSAIS  ', '𝒜'.repeat(40), 'e\u0301'.repeat(40)]) {
+    const once = friendLang(l); assert.equal(friendLang(once), once, l); assert.ok([...once].length <= 30 && once === once.trim() && /^[\p{L}\p{M} '’-]*$/u.test(once), l);
+  }
+  assert.equal(friendLang('  ESPAÑOL '), 'es'); assert.equal(friendLang('Italien'), 'italien'); assert.equal(friendLang(7), '');
+  // Huit langues distinctes au plus dans un paquet, dans l'ordre des fiches ; une langue déjà gardée reste acceptée plus loin.
+  const names = 'abcdefghijkl'.split('').map(x => 'langue ' + x);
+  const many = deckFromJSON(JSON.stringify({ elefiches: 1, name: 'Langues', lang: 'fr', level: 'A2', cards: [...names, names[0]].map((l, i) => ({ word: 'mot' + 'abcdefghijklm'[i], definition: 'sens ' + i, examples: ['Voici [mot' + 'abcdefghijklm'[i] + '].'], falseFriend: [{ lang: l, word: 'x', right: 'y' }] })) }));
+  // Rien n'est retiré du paquet : les huit premières langues sont demandées à l'étudiant, les autres signalées à l'enseignant.
+  assert.deepEqual(deckLangs(many), { kept: names.slice(0, 8), extra: names.slice(8) });
+  assert.equal(many.cards.filter(c => c.falseFriend).length, 13); assert.equal(many.cards[12].falseFriend[0].lang, 'langue a');
+  const line = audit(many).find(x => x.key === 'auLangsMax'); assert.equal(line.cards.length, 4); assert.deepEqual(line.lines, ['langue i, langue j, langue k, langue l']);
+  assert.equal(audit(deckFromJSON(JSON.stringify({ elefiches: 1, name: 'Peu', lang: 'fr', level: 'A2', cards: ['a', 'b', 'c'].map(x => ({ word: 'mot' + x, definition: 'sens ' + x, examples: ['Voici [mot' + x + '].'], falseFriend: [{ lang: 'en', word: 'x', right: 'y' }, { lang: 'fr', word: 'même langue', right: 'y' }, { lang: 'langue ' + x, word: 'incomplète' }] })) }))).some(x => x.key === 'auLangsMax'), false);
+  for (const l of ['fr', 'en', 'es']) assert.ok(STR_FU[l].auLangsMax && STR_FU[l].auLangsMaxDo && STR_FU[l].ffOpen && STR_FU[l].spareLeft && STR_FU[l].lgOther, l);
+  // Un en-tête « Faux ami » suivi de milliers d'espaces ne fige plus l'import (il prenait huit secondes pour 32 000 espaces).
+  const t0 = performance.now();
+  deckFromCSV(`Word;Definition;Example 1;${'Faux ami' + ' '.repeat(32000) + 'z'}\nchat;animal;Le [chat] dort.;x\nchien;animal;Le [chien] dort.;y\nrat;animal;Le [rat] dort.;z\n`, 'T');
+  assert.ok(performance.now() - t0 < 1000, 'en-tête forgé lu en moins d’une seconde');
+  const ok = deckFromCSV('Word;Definition;Example 1;Faux ami;Faux ami : langue;Faux ami (mot juste)\nactuellement;maintenant;Il est [actuellement] ici.;actually;anglais;en fait\nchien;animal;Le [chien] dort.;;;\nrat;animal;Le [rat] dort.;;;\n', 'T');
+  assert.deepEqual(ok.cards[0].falseFriend, [{ lang: 'en', word: 'actually', right: 'en fait' }]);
 });
 
 t('appariement : toujours un sens de plus que de mots, pris à une fiche de la même catégorie (décision du 1er décembre 2026)', () => {

@@ -288,7 +288,7 @@ p { max-width: 68ch; }
 .tile.sel { border-color: var(--brand); background: var(--brand-soft); }
 .tile.ok { border-color: var(--good); background: var(--good-soft); opacity: .75; cursor: default; }
 .tile.bad { border-color: var(--soft-ink); background: var(--soft); }
-.tile.spare { opacity: .55; border-style: dashed; cursor: default; }      /* le sens en trop, quand tout est associé */
+.tile.spare { color: var(--muted); background: var(--bg); border: 2px dashed var(--field); cursor: default; }      /* le sens en trop, quand tout est associé */
 .banklist { margin: 0; padding-left: 24px; display: grid; gap: 14px; font-size: 1.15rem; line-height: 2; }
 .slot { min-width: 96px; min-height: 44px; border: 0; border-bottom: 4px solid var(--accent); border-radius: 8px 8px 2px 2px; background: var(--bg); font-weight: 700; padding: 2px 10px; }
 .slot.cur { background: var(--brand-soft); border-bottom-color: var(--brand); }
@@ -573,9 +573,13 @@ fieldset.rhythm .sethint { padding: 0; margin: 0; }
 .stepper { display: flex; align-items: center; gap: 14px; } .stepper button { min-width: 48px; min-height: 48px; padding: 0; font-size: 1.5rem; line-height: 1; }
 .stepper button[disabled] { opacity: .4; } .ownn { font-size: 1.25rem; min-width: 8ch; text-align: center; } .ownsays { margin: 0; font-weight: 700; }
 .placelist { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
-button.pick { min-height: 44px; padding: 6px 14px; border-radius: 999px; border: 2px solid var(--line); background: var(--card); color: var(--ink); font: inherit; cursor: pointer; }
+button.pick { min-height: 44px; padding: 6px 14px; border-radius: 999px; border: 2px solid var(--field); background: var(--card); color: var(--ink); font: inherit; cursor: pointer; }
 button.pick[aria-pressed=true] { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-text); font-weight: 700; }
-button.pick[aria-pressed=true]::before { content: '✓ '; }
+button.pick[aria-pressed=true]::before { content: '✓ '; content: '✓ ' / ''; }      /* la coche n'est pas lue : l'état est dit par aria-pressed */
+[data-friend] .secondary.small { min-height: 44px; }
+[data-friend] [aria-invalid=true] { border-color: var(--warn); border-width: 2px; }      /* le champ à corriger se voit aussi sans le focus */
+[data-friend] label.pick { padding-inline: 0; }      /* la case sur le bord intérieur de l'encart (règle B) */
+details.settings .setrow .placelist { margin: 0; }
 .placego { display: grid; gap: 8px; position: sticky; bottom: 0; padding: 10px 0 8px; background: var(--bg); }
 
 /* ---------- Design décidé le 27 novembre, lot 1 : accueil et carte du paquet ---------- */

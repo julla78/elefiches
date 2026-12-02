@@ -257,6 +257,25 @@ with sync_playwright() as p:
     page.goto('about:blank'); page.goto(url); page.wait_for_selector('.deck'); page.click(f'[data-action=place][data-id="{did}"]'); until(page, f"{S}.view === 'place'")
     assert page.locator('[data-action=lang-go]').count() == 0, 'la question ne revient pas'
 
+    # ---- 5. Relecture de cybersécurité (2 décembre) : la question ne tourne jamais en rond, même avec trop de langues.
+    L25 = ['langue ' + x for x in 'abcdefghijklmnopqrstuvwxy']
+    MANY = {"elefiches": 1, "name": "Trop de langues (A2)", "lang": "fr", "level": "A2", "cards": [
+      {"word": "mot" + 'abcdefghijklmnopqrstuvwxy'[i], "definition": "Sens numéro " + 'abcdefghijklmnopqrstuvwxy'[i] + ".", "pos": "nom", "gender": "m", "examples": ["Voici [mot" + 'abcdefghijklmnopqrstuvwxy'[i] + "]."], "falseFriend": [{"lang": l, "word": "x", "right": "y"}]} for i, l in enumerate(L25)]}
+    path = os.path.join(TMP, 'many.json'); open(path, 'w', encoding='utf-8').write(json.dumps(MANY, ensure_ascii=False))
+    load(page, path, 'Trop de langues (A2)', 'fr', 'A2')
+    page.goto('about:blank'); page.goto(url); page.wait_for_selector('.deck')
+    page.evaluate(f"{S}.langsAsked = Array.from({{ length: 20 }}, (_, i) => 'vue ' + 'abcdefghijklmnopqrst'[i])")      # la liste des langues déjà vues est pleine
+    did = page.evaluate(f"{deck(page, 'Trop de langues (A2)')}.id"); page.click(f'[data-action=start][data-id="{did}"]'); page.wait_for_selector('[data-action=lang-go]')
+    assert page.locator('[data-action=lang-pick]').count() == 8, 'huit langues demandées au plus par paquet'
+    assert page.evaluate("document.activeElement && document.activeElement.tagName") == 'H1', 'le titre reçoit le focus'
+    page.click('[data-action=lang-go]'); until(page, f"!!{S}.session && !!window.__elefiches.step")
+    assert page.locator('[data-action=lang-go]').count() == 0, 'la séance s\'ouvre : la question n\'est pas reposée'
+    asked = page.evaluate(f"{S}.langsAsked"); assert len(asked) == 28 and asked[-8:] == L25[:8], asked
+    assert len(page.evaluate(f"{deck(page, 'Trop de langues (A2)')}.cards.filter(c => c.falseFriend)")) == 25, 'rien n\'est retiré du paquet'
+    page.wait_for_timeout(500); page.goto('about:blank'); page.goto(url); page.wait_for_selector('.deck')
+    page.click(f'[data-action=start][data-id="{did}"]'); until(page, f"!!{S}.session && !!window.__elefiches.step")
+    assert page.locator('[data-action=lang-go]').count() == 0, 'ni au rechargement'
+
     assert not errs, errs
     b.close()
 print('Parcours « Faux amis et mots à ne pas confondre » : réussi.')

@@ -48,13 +48,13 @@ const COLUMNS = [
   [/^(doutes?|doubts?|dudas?)$/, 'doubt'],
   // Faux ami et mots à ne pas confondre : la langue, le mot qui ressemble, le mot juste ; pour deux mots qui ont parfois le même
   // sens, une colonne « partiel » et trois autres (sens commun, autre sens, autre mot). Une seconde langue : « Faux ami 2 : … ».
-  [/^(?:faux[- ]amis?|false friends?|falsos? amigos?)\s*[:(-]?\s*(?:langue|language|lang|idioma|lengua)\)?$|^(?:langue|language|idioma) (?:du|of the|del) (?:pi[eè]ge|faux[- ]ami|false friend|falso amigo)$/, 'ff:lang'],
-  [/^(?:faux[- ]amis?|false friends?|falsos? amigos?)\s*[:(-]?\s*(?:mot juste|juste|right word|right|palabra correcta|correct[oa]?)\)?$|^(?:mot juste|right word|palabra correcta)$/, 'ff:right'],
-  [/^(?:faux[- ]amis?|false friends?|falsos? amigos?)\s*[:(-]?\s*(?:partiel|partial|parcial)\)?$/, 'ff:partial'],
-  [/^(?:faux[- ]amis?|false friends?|falsos? amigos?)\s*[:(-]?\s*(?:sens commun|m[eê]me sens|same sense|shared sense|mismo sentido)\)?$/, 'ff:same'],
-  [/^(?:faux[- ]amis?|false friends?|falsos? amigos?)\s*[:(-]?\s*(?:autre sens|other sense|otro sentido)\)?$/, 'ff:other'],
-  [/^(?:faux[- ]amis?|false friends?|falsos? amigos?)\s*[:(-]?\s*(?:autre mot|other word|otra palabra)\)?$/, 'ff:alt'],
-  [/^(?:faux[- ]amis?|false friends?|falsos? amigos?)(?:\s*[:(-]?\s*(?:mot trompeur|mot|word|palabra)\)?)?$|^(?:mot trompeur|misleading word|palabra enga[nñ]osa)$/, 'ff:word'],
+  [/^(?:faux[- ]amis?|false friends?|falsos? amigos?)\s*(?:[:(-]\s*)?(?:langue|language|lang|idioma|lengua)\)?$|^(?:langue|language|idioma) (?:du|of the|del) (?:pi[eè]ge|faux[- ]ami|false friend|falso amigo)$/, 'ff:lang'],
+  [/^(?:faux[- ]amis?|false friends?|falsos? amigos?)\s*(?:[:(-]\s*)?(?:mot juste|juste|right word|right|palabra correcta|correct[oa]?)\)?$|^(?:mot juste|right word|palabra correcta)$/, 'ff:right'],
+  [/^(?:faux[- ]amis?|false friends?|falsos? amigos?)\s*(?:[:(-]\s*)?(?:partiel|partial|parcial)\)?$/, 'ff:partial'],
+  [/^(?:faux[- ]amis?|false friends?|falsos? amigos?)\s*(?:[:(-]\s*)?(?:sens commun|m[eê]me sens|same sense|shared sense|mismo sentido)\)?$/, 'ff:same'],
+  [/^(?:faux[- ]amis?|false friends?|falsos? amigos?)\s*(?:[:(-]\s*)?(?:autre sens|other sense|otro sentido)\)?$/, 'ff:other'],
+  [/^(?:faux[- ]amis?|false friends?|falsos? amigos?)\s*(?:[:(-]\s*)?(?:autre mot|other word|otra palabra)\)?$/, 'ff:alt'],
+  [/^(?:faux[- ]amis?|false friends?|falsos? amigos?)(?:\s*(?:[:(-]\s*)?(?:mot trompeur|mot|word|palabra)\)?)?$|^(?:mot trompeur|misleading word|palabra enga[nñ]osa)$/, 'ff:word'],
   [/^(image litt[ée]rale|sens litt[ée]ral|litt[ée]ral|literal|literal image|imagen literal)$/, 'literal'],
   [/^(situation|contexte|context|situación|situacion)$/, 'situation'],
   [/^(distracteurs?|distractors?|distractores?|mots pi[eè]ges?|pi[eè]ges?)$/, 'distractors'],
@@ -128,7 +128,22 @@ const cut = (v, n) => (typeof v === 'string' && v.length > n ? v.slice(0, n) : v
 const YES = /^(?:oui|yes|s[ií]|true|vrai|x|1)$/i;
 const FRIEND_NAMES = new Map([['fr', 'français'], ['en', 'anglais'], ['es', 'espagnol']]);      // une table, pas un objet : « constructor » n'y trouve rien
 export const FRIEND_MAX = 4;      // quatre langues au plus par fiche
-export const friendLang = v => { const s = typeof v === 'string' ? v.normalize('NFC').replace(/[^\p{L}\p{M} '’-]/gu, '').trim().slice(0, 30) : ''; return Object.hasOwn(LANGS, plain(s)) ? LANGS[plain(s)] : s.toLowerCase(); };      // jamais une propriété héritée (« constructor »)
+// Le nom d'une langue écrite en toutes lettres doit sortir identique à chaque relecture (réglages, paquet, sauvegarde) : minuscules
+// d'abord, coupe à trente caractères entiers, espaces retirées en dernier. Jamais une propriété héritée (« constructor »).
+export const friendLang = v => {
+  if (typeof v !== 'string') return '';
+  const s = [...v.slice(0, 400).normalize('NFC').replace(/[^\p{L}\p{M} '’-]/gu, '').toLowerCase().normalize('NFC')].slice(0, 30).join('').trim();
+  return Object.hasOwn(LANGS, plain(s)) ? LANGS[plain(s)] : s;
+};
+export const LANGS_PER_DECK = 8;      // langues distinctes demandées à l'étudiant pour un paquet : au-delà, les notes des langues suivantes ne lui sont pas montrées
+// Langues des notes d'un paquet, dans l'ordre des fiches : seules comptent les notes complètes, dans une autre langue que celle du
+// paquet. « kept » : les huit premières, demandées à l'étudiant ; « extra » : les suivantes, que le contrôle du paquet signale.
+// Rien n'est retiré du paquet : l'enseignant garde ses notes et décide (un paquet forgé en portait des milliers).
+export function deckLangs(deck) {
+  const all = new Set();
+  for (const c of deck.cards) for (const f of Array.isArray(c.falseFriend) ? c.falseFriend : []) if (friendReady(f) && f.lang !== deck.lang) all.add(f.lang);
+  const list = [...all]; return { kept: list.slice(0, LANGS_PER_DECK), extra: list.slice(LANGS_PER_DECK) };
+}
 export function normFriend(v, keep = true) {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
   const str = (...keys) => { for (const k of keys) if (Object.hasOwn(v, k) && typeof v[k] === 'string' && v[k].trim()) return v[k].trim(); return ''; };
@@ -210,7 +225,7 @@ export function deckFromRows(rows, name, lang = 'fr', level) {
   if (rows.length < 2) throw new Error('empty');
   if (rows.length > DECK_LIMITS.cards * 5) throw new Error('too-many');
   const cols = rows[0].map(h => {
-    const k0 = h.trim().toLowerCase(), num = k0.match(/^(faux[- ]amis?|false friends?|falsos? amigos?)\s*([1-4])(?=\s|:|$)/);
+    const k0 = h.trim().slice(0, 80).toLowerCase(), num = k0.match(/^(faux[- ]amis?|false friends?|falsos? amigos?)\s*([1-4])(?=\s|:|$)/);
     const k = num ? k0.replace(num[0], num[1]) : k0;      // « Faux ami 2 : langue » : la même colonne, pour une seconde langue
     const tr = k.match(TR);
     if (tr) return 'tr:' + (LANGS[plain(tr[1])] || safeKey(plain(tr[1])) || '*');
@@ -523,6 +538,8 @@ export function audit(deck) {
   // Faux amis et mots à ne pas confondre proposés par une IA ou venus d'un tableur : à confirmer par l'enseignant, fiche par
   // fiche (une erreur ici apprendrait une chose fausse). Enregistrer la fiche confirme. Une entrée incomplète est signalée aussi.
   const open = c => (c.falseFriend || []).filter(f => !f.checked || !friendReady(f)), toCheck = deck.cards.filter(c => open(c).length);
+  { const more = deckLangs(deck).extra;      // plus de huit langues : les suivantes ne sont pas montrées aux étudiants
+    add('auLangsMax', more.length ? deck.cards.filter(c => (c.falseFriend || []).some(f => more.includes(f.lang))) : [], true, [more.slice(0, 12).map(l => FRIEND_NAMES.get(l) || l).join(', ') + (more.length > 12 ? '…' : '')]); }
   add('auFriend', toCheck, true, toCheck.flatMap(c => open(c).map(f => `${c.bare} : ${f.word}${f.partial ? (f.alt ? ' / ' + f.alt : '') : f.right ? ' → ' + f.right : ''} (${FRIEND_NAMES.get(f.lang) || f.lang})`)));
   add('auFewExamples', deck.cards.filter(c => c.examples.length === 1), false);      // une seule phrase : rien à faire varier
   // Fuites entre fiches : seul le cas que la séance ne peut pas éviter d'elle-même est signalé, avec son action. Une phrase
