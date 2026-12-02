@@ -48,6 +48,10 @@ def load(page, path, name, lang, level):
     page.fill('form[data-submit=import] input[name=name]', name); page.set_input_files('input[name=files]', path)
     page.select_option('form[data-submit=import] select[name=lang]', lang); page.select_option('form[data-submit=import] select[name=level]', level)
     page.click('form[data-submit=import] button.primary'); until(page, f"{S}.decks.some(d => d.name === '{name}')")
+# Confirme toutes les notes d'un paquet, comme le fait l'enseignant en enregistrant chaque fiche, et l'écrit dans le stockage.
+def confirm(page, name):
+    page.evaluate(f"(async () => {{ const d = {deck(page, name)}; for (const c of d.cards) for (const f of c.falseFriend || []) f.checked = true; const st = await import('./js/store.js'), dk = await import('./js/deck.js'); await st.set('decks', {S}.decks.map(dk.serialize)); }})()")
+    page.wait_for_timeout(300)
 def home(page):
     page.goto('about:blank'); page.goto(teacher); page.wait_for_selector('.deck'); page.click('[data-action=teacher]'); page.wait_for_selector('.decklist .audit')
     page.evaluate("document.querySelectorAll('details.audit').forEach(d => { d.open = true; })"); page.wait_for_timeout(150)
@@ -67,7 +71,7 @@ with sync_playwright() as p:
     assert card(page, N, 'Attendre') == [{'lang': 'en', 'word': 'attend', 'right': 'assister à'}, {'lang': 'es', 'word': 'atender', 'right': "s'occuper de"}]
     assert card(page, N, 'Une histoire') == [HIST]
     home(page); tips = friends(page)
-    assert len(tips) == 1 and '3 fiche(s) avec un faux ami ou des mots à ne pas confondre, à confirmer.' in tips[0] and "Ouvre chaque fiche, vérifie l'encart dans un dictionnaire, puis enregistre." in tips[0], tips
+    assert len(tips) == 1 and '3 fiche(s) avec un faux ami ou des mots à ne pas confondre, à confirmer.' in tips[0] and "Ouvre chaque fiche, vérifie l'encart dans un dictionnaire, puis enregistre : sans cela, les étudiants ne voient pas la note." in tips[0], tips
     assert 'Actuellement : actually → en fait (anglais)' in tips[0] and 'Attendre : atender → s\'occuper de (espagnol)' in tips[0] and 'Une histoire : history / story (anglais)' in tips[0], tips
     assert page.locator('details.audit.warn').count() >= 1, 'une note à confirmer est une alerte, pas un conseil'
     box = page.locator('details.audit .aulist li', has_text='à confirmer').first; box.scroll_into_view_if_needed(); box.screenshot(path=f'{out}/fa-1-controle-du-paquet.png')
@@ -133,7 +137,7 @@ with sync_playwright() as p:
     page.goto('about:blank'); page.goto(url); page.wait_for_selector('.deck')
     assert page.evaluate(f"{S}.langs.length + {S}.langsAsked.length") == 0
     did = page.evaluate(f"{deck(page, N)}.id"); page.click(f'[data-action=start][data-id="{did}"]'); page.wait_for_selector('[data-action=lang-go]')
-    assert flat(page.inner_text('#app h1')) == 'Autres langues que je parle' and flat(page.inner_text('#app .banner.say')) == 'Touche les langues que tu parles.'
+    assert flat(page.inner_text('#app h1')) == 'Autres langues que je parle' and flat(page.inner_text('#app .banner.say')) == 'Touche tes langues. Elles aident à comparer les mots.'
     assert [flat(x) for x in page.locator('[data-action=lang-pick]').all_inner_texts()] == ['Anglais', 'Espagnol']
     assert flat(page.inner_text('[data-action=lang-none]')) == 'Autre' and page.get_attribute('[data-action=lang-none]', 'aria-pressed') == 'false'
     assert page.eval_on_selector_all('[data-action=lang-pick]', 'els => els.map(e => e.getAttribute("aria-pressed"))') == ['false', 'false']
@@ -165,7 +169,8 @@ with sync_playwright() as p:
     assert not page.is_visible('.intro .ffnote p') and 'actually' not in flat(page.inner_text('.intro'))
     assert page.get_attribute('.intro .ffnote svg', 'aria-label') == 'Attention' and page.get_attribute('.intro .ffnote svg', 'role') == 'img'
     box = page.eval_on_selector('.intro details.ffnote > summary', 'e => { const r = e.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }'); assert box[0] >= 44 and box[1] >= 44, f'le signe se touche : {box}'
-    words = len(flat(page.inner_text('.intro')).split()); assert words <= 25, f'fiche de découverte, signe replié : {words} mots'
+    assert flat(page.inner_text('.intro details.ffnote > summary')) == "Compare avec l'anglais", 'trois mots disent ce que le signe ouvre (décision du 2 décembre)'
+    words = len(flat(page.inner_text('.intro')).split()); print('fiche de découverte, signe et trois mots :', words, 'mots'); assert words <= 28, f'fiche de découverte, signe replié : {words} mots'
     left = page.evaluate("['.def', 'details.ffnote > summary'].map(q => Math.round(document.querySelector('.intro ' + q).getBoundingClientRect().left))"); assert left[0] == left[1], f'règle B : le signe sur le même bord que le sens ({left})'
     page.screenshot(path=f'{out}/fa-4-decouverte-signe.png')
     page.focus('.intro details.ffnote > summary'); page.keyboard.press('Enter'); page.wait_for_selector('.intro details.ffnote[open] p')      # au clavier aussi
@@ -191,9 +196,27 @@ with sync_playwright() as p:
     assert page.locator('.ffnote').count() == 0 and 'actually' not in flat(page.inner_text('#app')), 'la question ne montre pas le mot qui ressemble'
     page.fill('.typed input', 'zzzz'); page.keyboard.press('Enter'); page.wait_for_timeout(200)
     if not page.evaluate(f"!!{S}.feedback"): page.fill('.typed input', 'zzzz'); page.keyboard.press('Enter')
-    page.wait_for_selector('.feedback.miss .fiche .ffnote')
-    assert flat(page.inner_text('.feedback.miss .ffnote')) == 'En anglais, « actually » se traduit par « en fait ».'
-    page.screenshot(path=f'{out}/fa-5-retour-apres-erreur.png', full_page=True)
+    page.wait_for_selector('.feedback.miss .fiche details.ffnote')
+    assert page.locator('.feedback.miss p.ffnote').count() == 0 and not page.is_visible('.feedback.miss details.ffnote p'), 'erreur sans rapport : le signe replié, pas la ligne'
+    assert flat(page.inner_text('.feedback.miss details.ffnote > summary')) == "Compare avec l'anglais"
+    page.screenshot(path=f'{out}/fa-5-retour-sans-confusion.png', full_page=True)
+    def wrong(word, typed):
+        assert page.evaluate(FORCE, [word, 'type']) == 'type'; page.wait_for_selector('.typed input')
+        page.fill('.typed input', typed); page.keyboard.press('Enter'); page.wait_for_timeout(200)
+        if not page.evaluate(f"!!{S}.feedback"): page.fill('.typed input', typed); page.keyboard.press('Enter')
+        page.wait_for_selector('.feedback.miss .fiche')
+    # Le mot qui ressemble, écrit sur la fiche qui porte la note : la ligne entière.
+    wrong('Actuellement', 'Actually'); page.wait_for_selector('.feedback.miss p.ffnote')
+    assert flat(page.inner_text('.feedback.miss p.ffnote')) == 'En anglais, « actually » se traduit par « en fait ».'
+    # On demande « en fait », l'étudiant écrit « actuellement » : la note de « Actuellement », en entier, sur la fiche du mot juste.
+    wrong('En fait', 'actuellement'); page.wait_for_selector('.feedback.miss p.ffnote')
+    assert flat(page.inner_text('.feedback.miss p.ffnote')) == 'En anglais, « actually » se traduit par « en fait ».' and page.locator('.feedback.miss details.ffnote').count() == 0
+    left = page.evaluate("[...document.querySelectorAll('.feedback.miss .fichedef, .feedback.miss p.ffnote')].map(e => Math.round(e.getBoundingClientRect().left))"); assert left[0] == left[1], f'règle B ({left})'
+    page.screenshot(path=f'{out}/fa-5-retour-apres-confusion.png', full_page=True)
+    # Une autre erreur sur « En fait » : rien (cette fiche ne porte pas de note).
+    wrong('En fait', 'zzzz'); assert page.locator('.feedback.miss .ffnote').count() == 0
+    wrong('En fait', 'ctuellement'); assert page.locator('.feedback.miss .ffnote').count() == 0, 'un début de mot n\'est pas un article : « ctuellement » n\'est pas « actuellement »'
+    wrong('En fait', "l'actuellement"); page.wait_for_selector('.feedback.miss p.ffnote')      # un article devant le mot ne cache pas la confusion
 
     # Le réglage : les langues déjà demandées, à cocher ou décocher ; gardé sur l'appareil.
     page.goto('about:blank'); page.goto(url); page.wait_for_selector('.deck')
@@ -219,6 +242,12 @@ with sync_playwright() as p:
     path = os.path.join(TMP, 'adverbs.csv'); open(path, 'w', encoding='utf-8').write(EN)
     load(page, path, 'Adverbs (A2)', 'en', 'A2')
     assert card(page, 'Adverbs (A2)', 'actually') == [{'lang': 'fr', 'word': 'actuellement', 'right': 'currently'}]
+    # Tant que l'enseignant n'a pas confirmé la note, l'étudiant ne voit ni la question des langues, ni la note (décision du 2 décembre).
+    page.goto('about:blank'); page.goto(url); page.wait_for_selector('.deck'); page.evaluate(f"{S}.help = 'fr'")
+    did = page.evaluate(f"{deck(page, 'Adverbs (A2)')}.id"); page.click(f'[data-action=start][data-id="{did}"]'); until(page, f"!!{S}.session && !!window.__elefiches.step")
+    assert page.locator('[data-action=lang-go]').count() == 0, 'note non confirmée : la langue n\'est pas demandée'
+    page.evaluate(INTRO, 'actually'); page.wait_for_selector('.intro'); assert page.locator('.ffnote').count() == 0, 'note non confirmée : pas montrée'
+    confirm(page, 'Adverbs (A2)')
     page.goto('about:blank'); page.goto(url); page.wait_for_selector('.deck'); page.evaluate(f"{S}.help = 'fr'")
     did = page.evaluate(f"{deck(page, 'Adverbs (A2)')}.id"); page.click(f'[data-action=start][data-id="{did}"]'); page.wait_for_selector('[data-action=lang-go]')
     assert page.eval_on_selector_all('[data-action=lang-pick]', 'els => els.map(e => [e.textContent.trim(), e.getAttribute("aria-pressed")])') == [['Français', 'true']], 'seule la langue nouvelle ; la langue des traductions est cochée d\'avance'
@@ -246,7 +275,7 @@ with sync_playwright() as p:
       {"word": "Un stylo", "definition": "Objet pour écrire.", "pos": "nom", "gender": "m", "examples": ["J'écris avec un [stylo].", "Ce [stylo] est bleu."]},
       {"word": "Un cahier", "definition": "Feuilles reliées pour écrire.", "pos": "nom", "gender": "m", "examples": ["J'ouvre mon [cahier].", "Ce [cahier] est plein."]}]}
     path = os.path.join(TMP, 'plan.json'); open(path, 'w', encoding='utf-8').write(json.dumps(PLAN, ensure_ascii=False))
-    load(page, path, 'Avec un plan (A2)', 'fr', 'A2')
+    load(page, path, 'Avec un plan (A2)', 'fr', 'A2'); confirm(page, 'Avec un plan (A2)')
     page.goto('about:blank'); page.goto(url); page.wait_for_selector('.deck')
     did = page.evaluate(f"{deck(page, 'Avec un plan (A2)')}.id"); page.click(f'[data-action=place][data-id="{did}"]'); page.wait_for_selector('[data-action=lang-go]')
     assert page.eval_on_selector_all('[data-action=lang-pick]', 'els => els.map(e => [e.textContent.trim(), e.getAttribute("aria-pressed")])') == [['Italien', 'false']]
@@ -262,7 +291,7 @@ with sync_playwright() as p:
     MANY = {"elefiches": 1, "name": "Trop de langues (A2)", "lang": "fr", "level": "A2", "cards": [
       {"word": "mot" + 'abcdefghijklmnopqrstuvwxy'[i], "definition": "Sens numéro " + 'abcdefghijklmnopqrstuvwxy'[i] + ".", "pos": "nom", "gender": "m", "examples": ["Voici [mot" + 'abcdefghijklmnopqrstuvwxy'[i] + "]."], "falseFriend": [{"lang": l, "word": "x", "right": "y"}]} for i, l in enumerate(L25)]}
     path = os.path.join(TMP, 'many.json'); open(path, 'w', encoding='utf-8').write(json.dumps(MANY, ensure_ascii=False))
-    load(page, path, 'Trop de langues (A2)', 'fr', 'A2')
+    load(page, path, 'Trop de langues (A2)', 'fr', 'A2'); confirm(page, 'Trop de langues (A2)')
     page.goto('about:blank'); page.goto(url); page.wait_for_selector('.deck')
     page.evaluate(f"{S}.langsAsked = Array.from({{ length: 20 }}, (_, i) => 'vue ' + 'abcdefghijklmnopqrst'[i])")      # la liste des langues déjà vues est pleine
     did = page.evaluate(f"{deck(page, 'Trop de langues (A2)')}.id"); page.click(f'[data-action=start][data-id="{did}"]'); page.wait_for_selector('[data-action=lang-go]')
@@ -275,6 +304,17 @@ with sync_playwright() as p:
     page.wait_for_timeout(500); page.goto('about:blank'); page.goto(url); page.wait_for_selector('.deck')
     page.click(f'[data-action=start][data-id="{did}"]'); until(page, f"!!{S}.session && !!window.__elefiches.step")
     assert page.locator('[data-action=lang-go]').count() == 0, 'ni au rechargement'
+
+    # ---- 6. Un fichier reçu par l'enseignant ne se confirme pas lui-même ; une note déjà confirmée ici le reste, sauf si le mot de la fiche a changé.
+    page.goto('about:blank'); page.goto(teacher); page.wait_for_selector('.deck')
+    again = page.evaluate(f"import('./js/deck.js').then(m => JSON.parse(m.deckToJSON({deck(page, N)})))")
+    assert all('id' in c for c in again['cards']), 'le fichier exporté porte les identifiants des fiches'
+    for c in again['cards']:
+        if c['word'] == 'Une histoire': c['word'] = 'La géographie'; c['examples'] = ['J\'aime la [géographie].', 'La [géographie] est au programme.']
+    path = os.path.join(TMP, 'encore.json'); open(path, 'w', encoding='utf-8').write(json.dumps(again, ensure_ascii=False))
+    load(page, path, N, 'fr', 'A2'); until(page, f"{deck(page, N)}.cards.some(c => c.word === 'La géographie')")
+    assert card(page, N, 'Actuellement') == [{'lang': 'en', 'word': 'actually', 'right': 'en fait', 'checked': True}], 'même fiche, même note : la confirmation est gardée'
+    assert card(page, N, 'La géographie') == [HIST], 'le mot a changé : la note est à confirmer de nouveau'
 
     assert not errs, errs
     b.close()

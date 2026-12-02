@@ -2348,7 +2348,13 @@ t('faux amis : nom de langue stable, huit langues demandées par paquet, en-têt
   assert.equal(many.cards.filter(c => c.falseFriend).length, 13); assert.equal(many.cards[12].falseFriend[0].lang, 'langue a');
   const line = audit(many).find(x => x.key === 'auLangsMax'); assert.equal(line.cards.length, 4); assert.deepEqual(line.lines, ['langue i, langue j, langue k, langue l']);
   assert.equal(audit(deckFromJSON(JSON.stringify({ elefiches: 1, name: 'Peu', lang: 'fr', level: 'A2', cards: ['a', 'b', 'c'].map(x => ({ word: 'mot' + x, definition: 'sens ' + x, examples: ['Voici [mot' + x + '].'], falseFriend: [{ lang: 'en', word: 'x', right: 'y' }, { lang: 'fr', word: 'même langue', right: 'y' }, { lang: 'langue ' + x, word: 'incomplète' }] })) }))).some(x => x.key === 'auLangsMax'), false);
-  for (const l of ['fr', 'en', 'es']) assert.ok(STR_FU[l].auLangsMax && STR_FU[l].auLangsMaxDo && STR_FU[l].ffOpen && STR_FU[l].spareLeft && STR_FU[l].lgOther, l);
+  // La confirmation de l'enseignant : retirée d'un fichier reçu dans l'espace enseignant, gardée pour l'étudiant, écrite dans le fichier exporté.
+  const conf = JSON.stringify({ elefiches: 1, name: 'Confirmé', lang: 'fr', level: 'A2', cards: ['a', 'b', 'c'].map(x => ({ word: 'mot' + x, definition: 'sens ' + x, examples: ['Voici [mot' + x + '].'], falseFriend: [{ lang: 'en', word: 'x', right: 'y', checked: true }] })) });
+  assert.equal(deckFromJSON(conf).cards[0].falseFriend[0].checked, undefined); assert.equal(deckFromJSON(conf, undefined, undefined, true).cards[0].falseFriend[0].checked, true);
+  assert.deepEqual(deckLangs(deckFromJSON(conf), true), { kept: [], extra: [] }); assert.deepEqual(deckLangs(deckFromJSON(conf, undefined, undefined, true), true), { kept: ['en'], extra: [] });
+  assert.equal(JSON.parse(deckToJSON(deckFromJSON(conf, undefined, undefined, true))).cards[0].falseFriend[0].checked, true);
+  assert.ok(/N'écris donc jamais de champ "checked"/.test(buildPrompts({ lang: 'fr', level: 'A2', topic: 'x', count: 10, words: '', grid: '3x3', examples: 4 }).file || JSON.stringify(buildPrompts({ lang: 'fr', level: 'A2', topic: 'x', count: 10, words: '', grid: '3x3', examples: 4 }))));
+  for (const l of ['fr', 'en', 'es']) assert.ok(STR_FU[l].auLangsMax && STR_FU[l].auLangsMaxDo && STR_FU[l].ffCmp && STR_FU[l].ffCmpMany && STR_FU[l].ffCmpOther && STR_FU[l]['ffArt_' + l] && STR_FU[l].spareLeft && STR_FU[l].lgOther, l);
   // Un en-tête « Faux ami » suivi de milliers d'espaces ne fige plus l'import (il prenait huit secondes pour 32 000 espaces).
   const t0 = performance.now();
   deckFromCSV(`Word;Definition;Example 1;${'Faux ami' + ' '.repeat(32000) + 'z'}\nchat;animal;Le [chat] dort.;x\nchien;animal;Le [chien] dort.;y\nrat;animal;Le [rat] dort.;z\n`, 'T');

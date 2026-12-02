@@ -75,7 +75,8 @@ select, input:not([type=file]) { background: var(--card); border: 2px solid var(
    est dans la ligne : chaque ligne commence au bord intérieur de l'encart (règle B). */
 .ffnote { margin: 6px 0; }
 /* À la découverte : le signe seul, dans un rond qui se touche (44 pixels) ; les lignes s'ouvrent dessous. */
-details.ffnote > summary { list-style: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 50%; background: var(--soft); cursor: pointer; }
+details.ffnote > summary { list-style: none; display: inline-flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; font-weight: 600; }
+details.ffnote > summary .ffdot { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--soft); }
 details.ffnote > summary::-webkit-details-marker { display: none; }
 details.ffnote > summary .ffico { width: 24px; height: 24px; margin: 0; }
 details.ffnote > p { margin: 6px 0 0; }

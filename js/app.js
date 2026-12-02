@@ -352,7 +352,7 @@ async function load() {
       let res = await fetch(`paquets/${plain}.json`);                 // seulement le dossier du site : un lien ne peut pas charger un paquet venu d'ailleurs
       if (!res.ok && slug(ref.replace(/\.json$/i, '')) !== plain) res = await fetch(`paquets/${slug(ref.replace(/\.json$/i, ''))}.json`);   // lien tapé avec des accents ou des majuscules
       if (!res.ok) throw new Error('link');
-      const deck = deckFromJSON(JSON.stringify(await res.json()));      // JSON strict : un fichier qui serait aussi lisible comme un script est refusé
+      const deck = deckFromJSON(JSON.stringify(await res.json()), undefined, undefined, true);      // JSON strict : un fichier qui serait aussi lisible comme un script est refusé
       S.progress[deck.id] ??= cleanProgress(await store.get(pkey(deck.id)));      // la progression d'abord : un redessin entre les deux ne doit jamais trouver un paquet sans elle
       keepDoubts(deck);
       S.decks = [...S.decks.filter(d => d.id !== deck.id && !(pristineDemo(d) && !S.sandbox && !Object.keys(S.progress[d.id] || {}).filter(k => !k.startsWith('_')).length)), deck];
@@ -370,6 +370,10 @@ const pristineDemo = d => { if (!d?.demo) return false; try { demoCards ??= JSON
 function keepDoubts(deck) {
   const old = S.decks.find(d => d.id === deck.id); if (!old?.byId) return;
   for (const c of deck.cards) if (!c.doubt && Object.hasOwn(old.byId, c.id) && typeof old.byId[c.id].doubt === 'string') c.doubt = old.byId[c.id].doubt;
+  // Une note déjà confirmée ici le reste si le fichier la redonne à l'identique (le fichier seul ne confirme rien dans l'espace enseignant).
+  // Même fiche ET même mot : une note ne suit pas un mot qui a changé.
+  const sameNote = (x, y) => ['lang', 'word', 'right', 'partial', 'same', 'other', 'alt'].every(k => x[k] === y[k]);
+  for (const c of deck.cards) if (c.falseFriend && Object.hasOwn(old.byId, c.id) && old.byId[c.id].word === c.word) for (const f of c.falseFriend) if ((old.byId[c.id].falseFriend || []).some(o => o.checked === true && sameNote(o, f))) f.checked = true;
 }
 const saveDecks = () => store.set('decks', S.decks.map(serialize));
 const saveSettings = () => store.set('settings', { lang: S.lang, minutes: S.minutes, maxNew: S.maxNew, help: S.help, sound: S.sound, voice: S.voice, remind: S.remind, savedAt: S.savedAt, langs: S.langs, langsAsked: S.langsAsked, langsOther: S.langsOther });
@@ -1006,7 +1010,7 @@ async function importPacket({ files = [], text = '', name = '', lang = 'fr', lev
     // Plusieurs paquets Anki choisis ensemble : ils sont réunis en un seul paquet.
     const fromAnki = k => { const d = deckFromAnki(k.db, ankis.length > 1 ? '' : name, lang, level || levelIn(name) || levelIn(k.file)); if (d.levelGuessed && levelIn(d.name)) d.levelGuessed = false; return d; };
     const deck = ankis.length > 1 ? mergeDecks(ankis.map(fromAnki), name) : anki ? fromAnki(anki)
-      : looksJSON(text) ? deckFromJSON(text, name, level) : deckFromCSV(text, name, lang, level || levelIn(name));
+      : looksJSON(text) ? deckFromJSON(text, name, level, !!home) : deckFromCSV(text, name, lang, level || levelIn(name));      // reçu par un étudiant : la confirmation de l'enseignant est gardée
     if (deck.levelGuessed && !home) throw new Error('no-level');      // l'enseignant choisit le niveau ; un paquet reçu par un étudiant s'ouvre quand même
     const media = files.filter(f => f !== packet), kind = f => (f.blob.type || typeOf(f.name)).split('/')[0];
     const base = n => n.split('/').pop().toLowerCase(), stem = n => base(n).replace(/\.\w+$/, '');
@@ -1405,7 +1409,7 @@ async function restoreBackup(file) {
   if (!b) { S.notice = { bad: true, text: t('bkBad') }; return render(); }
   const decks = [];
   for (const raw of b.decks) {
-    let d; try { d = deckFromJSON(JSON.stringify(raw)); } catch { continue; }
+    let d; try { d = deckFromJSON(JSON.stringify(raw), undefined, undefined, true); } catch { continue; }
     d.id = safeKey(raw?.id) || d.id;
     const cur = S.progress[d.id] || cleanProgress(await store.get(pkey(d.id)));
     decks.push({ deck: d, saved: b.progress[d.id], replaced: countReplaced(cur, b.progress[d.id]), added: countAdded(cur, b.progress[d.id]), late: countLate(cur, b.progress[d.id]), fresh: !S.decks.some(x => x.id === d.id) });
@@ -1617,11 +1621,24 @@ const fill = (key, ...parts) => esc(t(key, ...parts.map((_, i) => `\u0001${i}\u0
 const warnIcon = () => `<svg class="ffico" viewBox="0 0 24 24" role="img" aria-label="${esc(t('ffWarn'))}"><path d="M12 3.6c.8 0 1.5.4 1.9 1.1l7.2 12.4c.8 1.4-.2 3.2-1.9 3.2H4.8c-1.7 0-2.7-1.8-1.9-3.2L10.1 4.7c.4-.7 1.1-1.1 1.9-1.1z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M12 9.3v4.6" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><circle cx="12" cy="16.9" r="1.2" fill="currentColor"/></svg>`;
 // « Une addition (en maths) » : le mot, puis sa précision entre parenthèses.
 const senseParts = (text, word) => { const v = String(text || word || '').trim(), m = v.match(/^([^()]+?)\s*\(([^()]*)\)$/); return m ? [m[1], m[2].trim()] : [v, '']; };
-const friendsFor = card => (Array.isArray(card.falseFriend) ? card.falseFriend : []).filter(f => friendReady(f) && S.langs.includes(f.lang));
-function friendNote(card, lang, folded = false) {
-  const avoid = S.session?.pending?.(card.id), span = (text, l) => `<span${FRIEND_LANGS.includes(l) ? ` lang="${l}"` : ''}>${esc(text)}</span>`;
-  const own = text => `<b lang="${lang}">${esc(cap(text))}</b>`, gl = g => (g ? ` (${esc(g)})` : '');
-  const notes = friendsFor(card).map(f => {
+// L'étudiant ne voit que les notes confirmées par l'enseignant (décision du 2 décembre 2026) : une note fausse apprendrait une chose fausse.
+const friendsFor = card => (Array.isArray(card.falseFriend) ? card.falseFriend : []).filter(f => f.checked === true && friendReady(f) && S.langs.includes(f.lang));
+// Nom d'une langue après « Compare avec » : « l'anglais », « le français » ; une langue écrite par l'enseignant reçoit « l' » ou
+// « le » d'après sa première lettre, sauf devant « h », où l'appli ne devine pas (« une autre langue »).
+function compareWith(langs) {
+  if (langs.length !== 1) return t('ffCmpMany');
+  const l = langs[0], ui = uiLang();
+  if (FRIEND_LANGS.includes(l)) return t('ffCmp', t('ffArt_' + l));
+  if (ui === 'en') return t('ffCmp', cap(l));
+  if (ui !== 'fr' || /^h/i.test(l)) return t('ffCmpOther');
+  return t('ffCmp', (/^[aeiouyàâäéèêëîïôöûü]/i.test(l) ? 'l’' : 'le ') + l);
+}
+// only : les seules entrées à écrire (retour après une confusion constatée) ; free : la ligne est écrite même si son mot juste
+// attend encore une question (c'est alors la fiche de ce mot juste qui est à l'écran, avec sa réponse).
+function friendNote(card, lang, folded = false, only = null, free = false) {
+  const avoid = free ? null : S.session?.pending?.(card.id), span = (text, l) => `<span${FRIEND_LANGS.includes(l) ? ` lang="${l}"` : ''}>${esc(text)}</span>`;
+  const own = text => `<b lang="${lang}">${esc(cap(text))}</b>`, gl = g => (g ? ` (${esc(g)})` : ''), langs = [];
+  const notes = friendsFor(card).filter(f => !only || only.includes(f)).map(f => {
     const i = card.falseFriend.indexOf(f), name = esc(langWord(f.lang));
     let lines;
     if (f.partial) {
@@ -1631,16 +1648,35 @@ function friendNote(card, lang, folded = false) {
       if (avoid && (card.echoes?.ff?.[i] || []).some(id => avoid.has(id))) return null;
       lines = [fill('ffLine', name, span(f.word, f.lang), `<b lang="${lang}">${esc(f.right)}</b>`)];
     }
+    langs.push(f.lang);
     return lines.join('<br>');
   }).filter(Boolean);
   if (!notes.length) return '';
-  // À la découverte (décision du 2 décembre 2026) : le signe seul, et les lignes s'ouvrent au toucher, pour garder peu de
-  // texte sur la fiche. Dans le retour après une erreur, les lignes sont écrites en entier.
-  return folded ? `<details class="ffnote"><summary>${warnIcon()}<span class="vh"> ${t('ffOpen')}</span></summary>${notes.map(x => `<p>${x}</p>`).join('')}</details>` : notes.map(x => `<p class="ffnote">${warnIcon()} ${x}</p>`).join('');
+  // Replié (découverte, et retour après une erreur sans confusion) : le signe et trois mots qui disent ce qu'il ouvre ; les
+  // lignes s'ouvrent au toucher. Écrit en entier quand l'étudiant vient de confondre les deux mots.
+  return folded ? `<details class="ffnote"><summary><span class="ffdot">${warnIcon()}</span><span class="fflabel">${esc(compareWith(langs))}</span></summary>${notes.map(x => `<p>${x}</p>`).join('')}</details>` : notes.map(x => `<p class="ffnote">${warnIcon()} ${x}</p>`).join('');
+}
+// Retour après une erreur (décision du 2 décembre 2026) : la note est écrite en entier seulement si l'étudiant vient d'écrire le
+// mot confondu : le mot qui ressemble, sur la fiche qui porte la note ; ou le mot d'une fiche à note, sur la fiche de son mot
+// juste (on demande « en fait », il écrit « actuellement »). Sinon la fiche garde son signe replié.
+const ARTICLE = /^(?:(?:une|unos|unas|una|un|les|las|los|le|la|des|du|the|to|an|a|el)\s+|l['’]\s*)/i;      // un article entier, suivi d'une espace : jamais le début d'un mot (« addition », « tomate »)
+const loose = x => String(x ?? '').normalize('NFC').toLowerCase().replace(/[’`´]/g, "'").replace(/\s+/g, ' ').trim().replace(ARTICLE, '');
+function confusionNote(card, lang, typed) {
+  const said = loose(typed);
+  if (said) {
+    const mine = friendsFor(card).filter(f => loose(f.word) === said || (f.partial && loose(f.alt) === said));
+    if (mine.length) return friendNote(card, lang, false, mine) || friendNote(card, lang, true);
+    for (const c of S.session?.deck?.cards || []) {
+      if (c === card || !c.falseFriend || ![c.word, c.bare].some(w => loose(w) === said)) continue;
+      const theirs = friendsFor(c).filter(f => !f.partial && (c.echoes?.ff?.[c.falseFriend.indexOf(f)] || []).includes(card.id));
+      if (theirs.length) return friendNote(c, lang, false, theirs, true) + friendNote(card, lang, true);
+    }
+  }
+  return friendNote(card, lang, true);
 }
 // « Autres langues que je parle » : demandé une fois, au début d'un paquet qui a de telles notes, avec les seules langues
 // de ce paquet que l'étudiant n'a pas encore vues. La réponse reste sur l'appareil (réglages) et se change dans les réglages.
-const langsToAsk = deck => deckLangs(deck).kept.filter(l => !S.langsAsked.includes(l));      // huit langues au plus par paquet (deck.js)
+const langsToAsk = deck => deckLangs(deck, true).kept.filter(l => !S.langsAsked.includes(l));      // huit langues au plus par paquet (deck.js)
 // Ouvre la question si ce paquet a des langues que l'étudiant n'a pas encore vues ; « then » dit où reprendre ensuite.
 function askLangs(deck, then) {
   const list = langsToAsk(deck); if (!list.length) return false;
@@ -1845,7 +1881,7 @@ function feedbackView(step, lang) {
     <div class="fiche">
       <p class="recap${same ? ' spelling' : ''}">${face(card, a) ? `<img class="recapimg" src="${esc(face(card, a))}" alt="">` : ''}<b lang="${lang}">${same ? marked : esc(card.word)}</b> ${listenBtn(card)}</p>
       ${meaning(card, help) ? sense(card, lang, 'def fichedef') : ''}
-      ${friendNote(card, lang)}
+      ${confusionNote(card, lang, fb.typed)}
       ${exs.map(e => `<p class="example">${boldIn(e, card.clozes.find(c => c.text === flat(e)), lang)}</p>`).join('')}</div>
     ${nextBtn()}
   </div>`;

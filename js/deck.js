@@ -139,9 +139,9 @@ export const LANGS_PER_DECK = 8;      // langues distinctes demandées à l'étu
 // Langues des notes d'un paquet, dans l'ordre des fiches : seules comptent les notes complètes, dans une autre langue que celle du
 // paquet. « kept » : les huit premières, demandées à l'étudiant ; « extra » : les suivantes, que le contrôle du paquet signale.
 // Rien n'est retiré du paquet : l'enseignant garde ses notes et décide (un paquet forgé en portait des milliers).
-export function deckLangs(deck) {
+export function deckLangs(deck, confirmedOnly = false) {      // confirmedOnly : ce que l'étudiant verra (notes confirmées par l'enseignant)
   const all = new Set();
-  for (const c of deck.cards) for (const f of Array.isArray(c.falseFriend) ? c.falseFriend : []) if (friendReady(f) && f.lang !== deck.lang) all.add(f.lang);
+  for (const c of deck.cards) for (const f of Array.isArray(c.falseFriend) ? c.falseFriend : []) if (friendReady(f) && f.lang !== deck.lang && (!confirmedOnly || f.checked === true)) all.add(f.lang);
   const list = [...all]; return { kept: list.slice(0, LANGS_PER_DECK), extra: list.slice(LANGS_PER_DECK) };
 }
 export function normFriend(v, keep = true) {
@@ -588,7 +588,10 @@ function jsonBlocks(text) {
   }
   return out;
 }
-export function deckFromJSON(text, name, level) {
+// confirmed : garder la confirmation de l'enseignant (« checked ») écrite dans le fichier. Vrai pour un paquet reçu par un
+// étudiant, pour un paquet du site et pour une sauvegarde ; faux dans l'espace enseignant, où un fichier venu d'une IA ne
+// peut pas se confirmer lui-même.
+export function deckFromJSON(text, name, level, confirmed = false) {
   let d = null;
   for (const block of jsonBlocks(String(text))) {
     let x; try { x = JSON.parse(block); } catch { continue; }
@@ -604,7 +607,7 @@ export function deckFromJSON(text, name, level) {
     translations: Object.fromEntries(Object.entries(c.translations && typeof c.translations === 'object' ? c.translations : {}).filter(([k, v]) => safeKey(k) && str(v))),
     examples: (Array.isArray(c.examples) ? c.examples : []).filter(str), theme: str(c.theme) || undefined, register: str(c.register) || undefined,
     family: str(c.family) || undefined, ipa: str(c.ipa) || undefined, image: imgRef(c.image) || undefined, image2: imgRef(c.image2) || undefined, audio: safeUrl(c.audio) || undefined, extra: {},
-    sheet: SHEET.test(str(c.sheet)) ? c.sheet : undefined, sheet2: SHEET.test(str(c.sheet2)) ? c.sheet2 : undefined, pos: str(c.pos) || undefined, literal: c.literal === true || undefined, falseFriend: normFriends(c.falseFriend ?? c.falseFriends ?? c.fauxAmi ?? c.fauxAmis, false), gender: str(c.gender) || str(c.genre) || undefined, doubt: str(c.doubt) || str(c.doute) || undefined,
+    sheet: SHEET.test(str(c.sheet)) ? c.sheet : undefined, sheet2: SHEET.test(str(c.sheet2)) ? c.sheet2 : undefined, pos: str(c.pos) || undefined, literal: c.literal === true || undefined, falseFriend: normFriends(c.falseFriend ?? c.falseFriends ?? c.fauxAmi ?? c.fauxAmis, confirmed), gender: str(c.gender) || str(c.genre) || undefined, doubt: str(c.doubt) || str(c.doute) || undefined,
     marks: Array.isArray(c.marks) ? c.marks.map(m => (Array.isArray(m) && m.length === 2 ? [+m[0], +m[1]] : null)) : undefined, situation: str(c.situation) || undefined, distractors: (Array.isArray(c.distractors) ? c.distractors : []).filter(str),
   })).filter(c => c.definition || Object.keys(c.translations).length);
   if (cards.length < 3) throw new Error('too-few');
