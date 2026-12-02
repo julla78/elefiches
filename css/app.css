@@ -71,6 +71,19 @@ select, input:not([type=file]) { background: var(--card); border: 2px solid var(
 .chip { display: inline-block; background: var(--brand-soft); border-radius: 99px; padding: 3px 11px; font-size: .82rem; font-weight: 600; }
 .chip.theme { background: hsl(var(--th) 70% 90%); color: hsl(var(--th) 45% 28%); }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+/* Faux ami et mots à ne pas confondre : un signe « attention » au trait, en tête de ligne, puis du texte courant. Le signe
+   est dans la ligne : chaque ligne commence au bord intérieur de l'encart (règle B). */
+.ffnote { margin: 6px 0; }
+/* À la découverte : le signe seul, dans un rond qui se touche (44 pixels) ; les lignes s'ouvrent dessous. */
+details.ffnote > summary { list-style: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 50%; background: var(--soft); cursor: pointer; }
+details.ffnote > summary::-webkit-details-marker { display: none; }
+details.ffnote > summary .ffico { width: 24px; height: 24px; margin: 0; }
+details.ffnote > p { margin: 6px 0 0; }
+.ffico { width: 1.25em; height: 1.25em; vertical-align: -.24em; color: var(--soft-ink); margin-right: 2px; }
+.ffblock { display: grid; gap: 10px; }
+.ffblock + .ffblock { border-top: 2px solid var(--line); padding-top: 12px; margin-top: 4px; }
+.ffblock[hidden], .ffparts[hidden], [data-fftotal][hidden], [data-ffother][hidden] { display: none; }
+.ffparts { display: grid; gap: 10px; }
 
 .study { border-top: 10px solid hsl(var(--th) 60% 70%); display: grid; gap: 12px;
   background: linear-gradient(hsl(var(--th) 75% 95%), var(--card) 150px); }

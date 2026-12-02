@@ -25,6 +25,8 @@ import { execFileSync } from 'node:child_process';
 import { mentionFinder } from '../js/match.js';
 import { cleanFirst, echoIn } from '../js/session.js';
 import { STR as STR_FU } from '../js/i18n.js';
+// Lot « Faux amis » : groupes synchrones et légers, pour la même raison.
+import { normFriend, normFriends, friendReady, friendLang } from '../js/deck.js';
 
 // État de fiche réaliste (tel que le calendrier le produit), pour les tests de sauvegarde.
 const st = (box, last, extra = {}) => ({ seen: true, box, lastOk: true, fsrs: { state: 2, stability: 5, difficulty: 5, due: last + 86400000, last_review: last, reps: 1, lapses: 0, ...extra } });
@@ -1763,7 +1765,7 @@ t('E1 : chronomètre du premier essai écrit, à part des autres étapes', async
 const { STR: STRINGS } = await import('../js/i18n.js');
 t('E1 : règles du jeu exactes, plus de phrase d’humour après une erreur', () => {
   for (const lang of ['fr', 'en', 'es']) {
-    const R = STRINGS[lang].rulesText; assert.equal(R.length, 9);
+    const R = STRINGS[lang].rulesText; assert.equal(R.length, 10);
     assert.ok(!/dix mots\b|ten words|diez palabras/i.test(JSON.stringify(R).replace(/dizaine de mots|about ten words|unas diez palabras/gi, '')), lang + ' : une étape ne fait pas toujours dix mots');
     assert.ok(STRINGS[lang].studyAgain && STRINGS[lang].eMeasure.includes('{1}'));
     assert.equal(STRINGS[lang].puns, undefined); assert.ok(STRINGS[lang].no && STRINGS[lang].resetOf.includes('{0}') && STRINGS[lang].wMeasure.includes('{1}'));
@@ -2197,7 +2199,7 @@ t('fuites : paquet forgé, longue file, compteur forgé', () => {
   }
   // Une fiche supprimée ne garde pas le champ calculé, et un champ « echoes » venu d'un fichier est toujours recalculé.
   const f = prepare({ name: 'f (A2)', lang: 'fr', level: 'A2', cards: [{ word: 'Un café', definition: 'Boisson.', examples: ['Je bois un [café].'], echoes: { ex: 7, def: { length: 1e9 }, __proto__: { sit: ['x'] } } }], trash: [{ word: 'Un thé', echoes: 'x' }] });
-  assert.deepEqual(f.cards[0].echoes, { ex: [[]], def: [], sit: [] }); assert.equal(f.trash[0].echoes, undefined);
+  assert.deepEqual(f.cards[0].echoes, { ex: [[]], def: [], sit: [], ff: [] }); assert.equal(f.trash[0].echoes, undefined);
 });
 
 import { formIndex, faceOf } from '../js/session.js';
@@ -2264,6 +2266,84 @@ t('fuites : au plus trois questions construites puis déplacées par appel, acce
   // Un texte aux accents décomposés (copié d'un Mac) : le mot accentué est reconnu comme dans le texte recomposé.
   const find = mentionFinder([{ id: 'e', word: 'Une école' }, { id: 'c', word: 'Un café' }], 'fr'), txt = 'Je vais à l’école puis au café.';
   assert.deepEqual(find(txt.normalize('NFD')).sort(), ['c', 'e']); assert.deepEqual(find(txt).sort(), ['c', 'e']);
+});
+
+t('faux amis et mots à ne pas confondre : une liste par langue, lue, bornée, exportée ; à confirmer ; demandée dans le prompt', () => {
+  // Une entrée : une langue et un mot qui ressemble au moins ; rien d'autre ne passe.
+  assert.deepEqual(normFriend({ lang: 'Anglais', word: ' actually ', right: 'en  fait', checked: true, evil: 1 }), { lang: 'en', word: 'actually', right: 'en fait', checked: true });
+  assert.deepEqual(normFriend({ lang: 'en', word: 'pain', checked: true }, false), { lang: 'en', word: 'pain' });
+  // Deux mots qui ont parfois le même sens : plus de mot juste, mais deux sens du mot de la fiche et l'autre mot.
+  const hist = { lang: 'en', word: 'history', partial: true, same: 'L’Histoire', other: 'Une histoire (pour enfants, par exemple)', alt: 'story' };
+  assert.deepEqual(normFriend({ ...hist, right: 'ignoré', partial: 'oui' }), hist);
+  assert.deepEqual(normFriend({ langue: 'italien', mot: 'salire', partiel: 'oui' }), { lang: 'italien', word: 'salire', partial: true });
+  assert.deepEqual(normFriend({ lang: 'en', word: 'x', same: 'a', other: 'b', alt: 'c' }), { lang: 'en', word: 'x' }, 'sans « partial », les deux sens ne sont pas gardés');
+  assert.equal(friendReady(hist), true); assert.equal(friendReady({ lang: 'en', word: 'history', partial: true }), false); assert.equal(friendReady({ lang: 'en', word: 'pain' }), false); assert.equal(friendReady({ lang: 'en', word: 'actually', right: 'en fait' }), true); assert.equal(friendReady(null), false);
+  for (const bad of [null, 'x', [], { word: 'x' }, { lang: 'en' }, { lang: '<>&"', word: 'x' }, { lang: 'en', word: 7 }, Object.create({ lang: 'en', word: 'x' })]) assert.equal(normFriend(bad), undefined);
+  assert.equal(normFriend({ lang: 'en', word: 'a'.repeat(500) }).word.length, 80); assert.equal(normFriend({ ...hist, other: 'b'.repeat(500) }).other.length, 80);
+  assert.equal(friendLang('  ESPAÑOL '), 'es'); assert.equal(friendLang('néerlandais<script>'), 'néerlandaisscript');
+  // La liste : une entrée par langue (la première gagne), quatre au plus ; l'ancienne forme, un seul objet, est lue.
+  assert.deepEqual(normFriends({ lang: 'en', word: 'attend', right: 'assister à' }), [{ lang: 'en', word: 'attend', right: 'assister à' }]);
+  assert.deepEqual(normFriends([{ lang: 'en', word: 'attend', right: 'assister à' }, { lang: 'anglais', word: 'doublon', right: 'x' }, null, 'x', { lang: 'es', word: 'atender', right: 's’occuper de' }]).map(f => f.lang), ['en', 'es']);
+  assert.equal(normFriends(['a', 'b', 'c', 'd', 'e', 'f'].map(l => ({ lang: 'langue ' + l, word: 'x', right: 'y' }))).length, 4);
+  for (const bad of [null, undefined, 'x', [], [null], {}, { lang: 'en' }]) assert.equal(normFriends(bad), undefined);
+  // JSON : « falseFriend » (objet ou liste) ou « fauxAmi » ; un fichier reçu n'est jamais déjà confirmé.
+  const src = { lang: 'fr', cards: [
+    { word: 'actuellement', definition: 'en ce moment', pos: 'adverbe', examples: ['Il travaille [actuellement] à Paris.'], falseFriend: { lang: 'en', word: 'actually', right: 'en fait', checked: true } },
+    { word: 'en fait', definition: 'en réalité', pos: 'adverbe', examples: ['[En fait], je préfère le thé.'] },
+    { word: 'une histoire', definition: 'un récit', pos: 'nom', gender: 'f', examples: ['Elle raconte une [histoire].'], fauxAmis: [{ langue: 'anglais', mot: 'history', partiel: true, commun: 'L’Histoire', autre: 'Une histoire (pour enfants, par exemple)', autreMot: 'story' }, { lang: 'es', word: 'historia', partial: true }] },
+    { word: 'un café', definition: 'une boisson chaude', pos: 'nom', gender: 'm', examples: ['Un [café], merci.'], falseFriend: [{ word: 'sans langue' }] }] };
+  const d = deckFromJSON(JSON.stringify(src), 'Mots qui ressemblent (A2)');
+  assert.deepEqual(d.cards.map(c => c.falseFriend), [[{ lang: 'en', word: 'actually', right: 'en fait' }], undefined, [hist, { lang: 'es', word: 'historia', partial: true }], undefined]);
+  // Le mot juste est aussi une fiche du paquet : la séance le sait, entrée par entrée (fuites entre fiches).
+  assert.deepEqual(d.cards[0].echoes.ff, [[d.cards[1].id]]); assert.deepEqual(d.cards[2].echoes.ff, [[], []]); assert.deepEqual(d.cards[1].echoes.ff, []);
+  // Contrôle du paquet : une alerte tant que l'enseignant n'a pas confirmé, ou tant qu'une entrée est incomplète.
+  const au = audit(d).find(a => a.key === 'auFriend');
+  assert.equal(au.warn, true); assert.equal(au.cards.length, 2); assert.deepEqual(au.lines, ['actuellement : actually → en fait (anglais)', 'une histoire : history / story (anglais)', 'une histoire : historia (espagnol)']);
+  for (const c of d.cards) for (const f of c.falseFriend || []) f.checked = true;
+  assert.deepEqual(audit(prepare(d)).find(a => a.key === 'auFriend').lines, ['une histoire : historia (espagnol)'], 'confirmée mais incomplète : encore signalée');
+  d.cards[2].falseFriend.pop(); assert.equal(audit(prepare(d)).find(a => a.key === 'auFriend'), undefined);
+  // Enregistré et exporté avec la fiche ; un stockage abîmé ne garde rien ; l'ancienne forme enregistrée devient une liste.
+  assert.deepEqual(serialize(d).cards[0].falseFriend, [{ lang: 'en', word: 'actually', right: 'en fait', checked: true }]);
+  assert.deepEqual(JSON.parse(deckToJSON(d)).cards[2].falseFriend, [{ ...hist, checked: true }]);
+  d.cards[0].falseFriend = 'x'; d.cards[2].falseFriend = { lang: 'en', word: 'history', right: 'l’Histoire', checked: true }; prepare(d);
+  assert.equal(d.cards[0].falseFriend, undefined); assert.deepEqual(d.cards[2].falseFriend, [{ lang: 'en', word: 'history', right: 'l’Histoire', checked: true }]);
+  // Tableur : la langue, le mot qui ressemble, le mot juste ; quatre colonnes de plus pour deux mots qui ont parfois le même sens ;
+  // « Faux ami 2 » pour une seconde langue.
+  const csv = deckFromCSV('Mot;Définition;Exemple;Faux ami;Faux ami : langue;Faux ami : mot juste;Faux ami partiel;Faux ami : sens commun;Faux ami : autre sens;Faux ami : autre mot;Faux ami 2;Faux ami 2 : langue;Faux ami 2 : mot juste\n'
+    + 'actuellement;en ce moment;Il dort actuellement.;actually;anglais;en fait;;;;;;;\nun pain;un aliment;Je mange du pain.;pain;EN;;;;;;;;\n'
+    + 'une histoire;un récit;Elle raconte une histoire.;history;english;;x;L’Histoire;Une histoire (pour enfants);story;;;\nattendre;rester jusqu’à l’arrivée de quelqu’un;Je vais attendre ici.;attend;anglais;assister à;;;;;atender;espagnol;s’occuper de\nun thé;une boisson;Je bois un thé.;;;;;;;;autre;;\n', 'Tableur (A1)', 'fr');
+  assert.deepEqual(csv.cards.map(c => c.falseFriend), [[{ lang: 'en', word: 'actually', right: 'en fait' }], [{ lang: 'en', word: 'pain' }], [{ lang: 'en', word: 'history', partial: true, same: 'L’Histoire', other: 'Une histoire (pour enfants)', alt: 'story' }],
+    [{ lang: 'en', word: 'attend', right: 'assister à' }, { lang: 'es', word: 'atender', right: 's’occuper de' }], undefined]);
+  assert.equal(deckFromCSV('Word;Definition;Example;False friend: language;False friend;False friend: right word\nactually;in fact;Actually, I am tired.;French;actuellement;currently\nnow;at this time;I am busy now.;;;\nsoon;in a short time;See you soon.;;;\n', 'Sheet (A2)', 'en').cards[0].falseFriend[0].right, 'currently');
+  // Une langue nommée comme une propriété d'objet reste un simple texte dans le contrôle du paquet.
+  const odd = prepare({ name: 'x (A2)', lang: 'en', level: 'A2', cards: [{ word: 'actually', definition: 'in fact', pos: 'adverbe', examples: ['[Actually], I am tired.'], falseFriend: [{ lang: 'constructor', word: 'actuellement', right: 'currently' }] }] });
+  assert.deepEqual(audit(odd).find(x => x.key === 'auFriend').lines, ['actually : actuellement → currently (constructor)']);
+  // Prompts : la liste, les deux cas et leur exemple dans la langue du paquet, les langues proposées, les deux contrôles.
+  for (const [lang, word, pair, trap] of [['fr', '« actuellement »', '« une histoire »', '"en" (anglais)'], ['en', '« actually »', '« a character »', '"fr" (français)'], ['es', '« embarazada »', '« una carta »', '"fr" (français), "en" (anglais)']]) {
+    const P = buildPrompts({ lang, level: 'A2', topic: 'Essai', count: 10 }), all = JSON.stringify(P);
+    assert.ok(all.includes('\\"falseFriend\\":[]') && all.includes(word) && all.includes(pair) && all.includes('FAUX AMI') && all.includes('MOTS À NE PAS CONFONDRE') && all.includes(trap.replace(/"/g, '\\"')), lang);
+    assert.ok(all.includes('3 ter. Mots qui ressemblent') && all.includes('2 quater. Mots qui ressemblent'), lang);
+    assert.ok(!/addition/i.test(all.slice(all.indexOf('- \\"falseFriend\\"'), all.indexOf('- \\"doubt\\"'))), lang + ' : « addition » n’est jamais donnée en exemple de faux ami');
+    // chaque exemple du prompt est une entrée que l'appli sait lire en entier
+    for (const m of all.matchAll(/\[(\{\\"lang\\":[^\]]*\})\]/g)) assert.ok(friendReady(normFriends(JSON.parse('[' + m[1].replace(/\\"/g, '"').replace(/\\\\'/g, "'") + ']'))?.[0]), lang + ' ' + m[1]);
+  }
+  for (const L of ['fr', 'en', 'es']) for (const k of Object.keys(STR_FU.fr).filter(k => /^(ff[A-Z]|fFriend|auFriend|errFriend|cFriend|lang_|lg[A-Z])/.test(k))) assert.ok(STR_FU[L][k], L + ' ' + k);
+  // L'étudiant ne lit jamais « faux ami » : aucun texte de sa note ni de son écran ne le dit.
+  for (const L of ['fr', 'en', 'es']) for (const k of ['ffWarn', 'ffLine', 'ffSame', 'ffOther', 'lgTitle', 'lgLead']) assert.ok(!/faux ami|false friend|falso amigo/i.test(STR_FU[L][k]), L + ' ' + k);
+  assert.equal(STR_FU.fr.ffTag, undefined); assert.equal(STR_FU.fr.ffChosen, undefined);
+});
+
+t('faux amis : le mot qui ressemble n’est jamais une proposition d’une question (piège abandonné le 30 novembre 2026)', () => {
+  const d = prepare({ name: 'Adverbs (A2)', lang: 'en', level: 'A2', cards: [
+    { id: 'a', word: 'actually', translations: { fr: 'en fait' }, pos: 'adverbe', examples: ['[Actually], I am tired.'], falseFriend: [{ lang: 'fr', word: 'actuellement', right: 'currently' }] },
+    { id: 'q', word: 'quickly', translations: { fr: 'rapidement' }, pos: 'adverbe', examples: ['He runs [quickly].'] },
+    { id: 's', word: 'slowly', translations: { fr: 'lentement' }, pos: 'adverbe', examples: ['She walks [slowly].'] },
+    { id: 'o', word: 'often', translations: { fr: 'souvent' }, pos: 'adverbe', examples: ['I [often] cook.'] }] });
+  d.help = 'fr';
+  for (let i = 0; i < 30; i++) for (const force of ['qcm', 'qcm-rev', 'listen']) {
+    const a = buildActivity(d, d.byId.a, 1, Math.random, { force });
+    assert.equal(a.lure, undefined); assert.equal(a.glossed, undefined); assert.ok(!(a.options || []).includes('actuellement'), force);
+  }
 });
 
 await Promise.all(pending);

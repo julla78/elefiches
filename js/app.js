@@ -1,6 +1,6 @@
 // Éléfiches — interface : accueil, espace enseignant, session, bilan.
 import * as store from './store.js';
-import { deckFromCSV, deckFromJSON, deckFromAnki, mergeDecks, audit, REGISTERS, safeKey, deckToJSON, looksJSON, levelIn, prepare, serialize, hash, demoDeck, MODELS, safeUrl, LEVELS, PLAN_DAYS, adviseDays } from './deck.js';
+import { deckFromCSV, deckFromJSON, deckFromAnki, mergeDecks, audit, REGISTERS, safeKey, deckToJSON, looksJSON, levelIn, prepare, serialize, hash, demoDeck, MODELS, safeUrl, LEVELS, PLAN_DAYS, adviseDays, normFriends, friendReady, FRIEND_MAX } from './deck.js';
 import { summary, boxOf, dueInDays, isNew, isDue, stageOf, HERD_BOX, shiftProgress, nextDueIn } from './scheduler.js';
 import { Session, Challenge, Tour, Placement, meaning, gloss, pickNew, judge, roomFor, buildActivity, ANCHOR_BOX, SELF, kindOf, suggestKind, genderOf, needsGender, GENDERED_LANGS, cleanFirst, formsOf, faceOf } from './session.js';
 import { clozeParts, norm, noAcc, noArt, diffParts, remark, spoken, slug } from './match.js';
@@ -29,7 +29,7 @@ const siteBase = () => location.origin + location.pathname.replace(/[^/]*\.html$
 const plainSp = s => String(s).replace(/\u00a0/g, ' ');      // espaces insécables de l'interface ramenées à des espaces simples
 const colon = () => (uiLang() === 'fr' ? '\u00a0:' : ':');      // « Exemple : » en français, « Example: » en anglais et en espagnol
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const S = { locked: GATED, lang: 'auto', minutes: 5, maxNew: 3, help: 'fr', sound: true, voice: true, remind: { time: '18:00', days: 'daily' }, savedAt: 0, decks: [], progress: {}, view: 'home', notice: null, toast: null, confirmReset: null, confirmDel: null, editId: null, cardId: null, draft: {}, local: null, gate: false, builder: { lang: 'fr', level: '', topic: '', count: 20, words: '', grid: '3x3', examples: 4 }, sheets: [], loose: [], perm: 0, sandbox: false, sbDays: 0, confirmSb: false, measure: emptyMeasure(), planId: null, stepAt: 0 };
+const S = { locked: GATED, lang: 'auto', minutes: 5, maxNew: 3, help: 'fr', sound: true, voice: true, remind: { time: '18:00', days: 'daily' }, savedAt: 0, decks: [], progress: {}, view: 'home', notice: null, toast: null, confirmReset: null, confirmDel: null, editId: null, cardId: null, draft: {}, local: null, gate: false, builder: { lang: 'fr', level: '', topic: '', count: 20, words: '', grid: '3x3', examples: 4 }, sheets: [], loose: [], perm: 0, sandbox: false, sbDays: 0, confirmSb: false, measure: emptyMeasure(), planId: null, stepAt: 0, langs: [], langsAsked: [], langsFor: null };
 // Langue des consignes et du feedback. En mode automatique : français jusqu'au niveau B1,
 // langue apprise à partir de B2 (règle fixée par la responsable du projet). L'étudiant peut toujours choisir lui-même.
 function uiLang() {
@@ -311,7 +311,7 @@ async function load() {
   const sb = TEACHER ? await store.get('essai') : null;      // l'interface étudiant ignore toujours le mode essai
   S.sandbox = !!(sb && typeof sb === 'object' && sb.on === true); S.sbDays = S.sandbox && typeof sb.days === 'number' && Number.isFinite(sb.days) ? Math.max(0, Math.min(36500, sb.days)) : 0;
   S.measure = cleanMeasure(await store.get(mkey()));      // vitesse et réussite mesurées sur cet appareil (plan personnel)
-  Object.assign(S, { lang: set.lang || 'auto', minutes: set.minutes || 5, maxNew: set.maxNew || 3, help: set.help || 'fr', sound: set.sound ?? true, voice: set.voice ?? true, remind: { time: '18:00', days: 'daily', ...(set.remind || {}) }, savedAt: set.savedAt || 0 });
+  Object.assign(S, { lang: set.lang || 'auto', minutes: set.minutes || 5, maxNew: set.maxNew || 3, help: set.help || 'fr', sound: set.sound ?? true, voice: set.voice ?? true, remind: { time: '18:00', days: 'daily', ...(set.remind || {}) }, savedAt: set.savedAt || 0, langs: langList(set.langs), langsAsked: langList(set.langsAsked) });
   const saved = (await store.get('decks')) || [];
   // Un paquet abîmé dans le stockage ne doit pas empêcher les autres de s'ouvrir : il est laissé de côté.
   S.decks = (Array.isArray(saved) ? saved : []).flatMap(d => { try { return d && typeof d === 'object' ? [prepare(d)] : []; } catch (e) { console.error(e); return []; } });
@@ -372,7 +372,9 @@ function keepDoubts(deck) {
   for (const c of deck.cards) if (!c.doubt && Object.hasOwn(old.byId, c.id) && typeof old.byId[c.id].doubt === 'string') c.doubt = old.byId[c.id].doubt;
 }
 const saveDecks = () => store.set('decks', S.decks.map(serialize));
-const saveSettings = () => store.set('settings', { lang: S.lang, minutes: S.minutes, maxNew: S.maxNew, help: S.help, sound: S.sound, voice: S.voice, remind: S.remind, savedAt: S.savedAt });
+const saveSettings = () => store.set('settings', { lang: S.lang, minutes: S.minutes, maxNew: S.maxNew, help: S.help, sound: S.sound, voice: S.voice, remind: S.remind, savedAt: S.savedAt, langs: S.langs, langsAsked: S.langsAsked });
+// « Autres langues que je parle » : une liste courte de codes ou de noms de langue, relue champ par champ.
+function langList(v) { return [...new Set((Array.isArray(v) ? v : []).filter(x => typeof x === 'string' && /^[\p{L}\p{M} '’-]{1,30}$/u.test(x)))].slice(0, 20); }
 // Mode essai (espace enseignant seulement) : la progression d'essai est rangée sous une autre clé que la vraie.
 // Tant qu'il est actif, rien de ce que fait l'application ne lit ni n'écrit la vraie progression.
 const pkey = id => (S.sandbox ? 'essai:' : 'progress:') + id;
@@ -597,6 +599,7 @@ function choosePace(id, pace, days = 0, quiet = false) {
 // Rien n'est obligatoire : il peut passer, et le plan se calcule alors sur tous les mots.
 function openPlace(id) {
   const d = S.decks.find(x => x.id === id), P = S.progress[id]; if (!d || !planned(d) || !P) return;
+  if (askLangs(d, { go: 'place' })) return;      // « Autres langues que je parle » : avant le positionnement, une seule fois
   if (P._plan || !d.cards.some(c => isNew(P[c.id]))) return openPlan(id);
   S.placeId = id; S.placePick = new Set(); S.view = 'place'; S.notice = null; S.session = null; window.scrollTo?.(0, 0); render();
 }
@@ -854,6 +857,7 @@ function home() {
       ${setrow('appLang', seg('lang', S.lang, [['auto', t('auto')], ...Object.entries(LANG_NAMES)]))}
       <p class="sethint">${t('autoHint')}</p>
       ${setrow('help', seg('help', S.help, [['none', t('helpNone')], ...Object.entries(LANG_NAMES)]))}
+      ${S.langsAsked.length ? `<div class="setrow"><span>${t('lgTitle')}</span><div class="seg" role="group">${S.langsAsked.map(l => `<button type="button" data-action="lang-set" data-value="${esc(l)}" aria-pressed="${S.langs.includes(l)}">${esc(cap(langWord(l)))}</button>`).join('')}</div></div>` : ''}
       ${S.decks.some(d => !planned(d)) ? setrow('duration', seg('minutes', S.minutes, [3, 5, 10, 15].map(m => [m, t('min', m)]))) : ''}
       ${setrow('sound', seg('sound', S.sound ? '1' : '0', [['1', t('on')], ['0', t('off')]]))}
       ${setrow('voiceAuto', seg('voice', S.voice ? '1' : '0', [['1', t('onF')], ['0', t('offF')]]))}
@@ -954,7 +958,7 @@ function teacherView() {
       ${row('Example 1', 'advised', 'cEx')}${row('Example 2<br>… Example 5', 'advised', 'cEx2')}${row('Situation', 'advised', 'cSit')}${row('Distracteurs', 'advised', 'cTraps')}
       ${row('Nature', 'advised', 'cPos')}${row('Genre', 'advised', 'cGender')}
       ${row('Category', 'advised', 'cCat')}${row('Famille', 'optional', 'cFam')}
-      ${row('Image', 'optional', 'cImg')}${row('Image 2', 'optional', 'cImg2')}${row('Audio', 'optional', 'cAudio')}${row('IPA', 'optional', 'cIpa')}
+      ${row('Image', 'optional', 'cImg')}${row('Image 2', 'optional', 'cImg2')}${row('Audio', 'optional', 'cAudio')}${row('IPA', 'optional', 'cIpa')}${row('Faux ami', 'optional', 'cFriend')}
       </tbody></table></div></details>
     ${accessCard()}`;
 }
@@ -1203,6 +1207,30 @@ function editView() {
         <ul class="trashlist">${d.trash.map((c, i) => `<li><span lang="${d.lang}">${esc(c.word)}</span><button type="button" class="link" data-action="undel-card" data-i="${i}">${t('trashBack')}</button></li>`).join('')}</ul></details>` : ''}</section>`;
 }
 
+// Faux ami et mots à ne pas confondre : une note par langue, quatre au plus. Enregistrer la fiche confirme ce qu'une IA a
+// proposé. Pour deux mots qui ont parfois le même sens, le mot juste laisse la place aux deux sens du mot de la fiche.
+function friendFields(c, d) {
+  const list = Array.isArray(c.falseFriend) ? c.falseFriend : [], known = FRIEND_LANGS.filter(l => l !== d.lang), shown = Math.max(1, list.length);
+  const field = (name, label, value, attrs = '', wrap = '') => `<label${wrap}>${label} <input name="${name}" value="${esc(value || '')}" autocomplete="off" maxlength="80" ${attrs}></label>`;
+  const hint = k => t(Object.hasOwn(STR.fr, k + d.lang) ? k + d.lang : k + 'fr');
+  const block = i => {
+    const f = list[i] || {}, other = !!f.lang && !known.includes(f.lang);
+    return `<div class="ffblock" data-ffblock${i >= shown ? ' hidden' : ''}>
+        <div class="two"><label>${t('fFriendLang')} <select name="ff_lang_${i}" data-fflang>${[['', t('fFriendNone')], ...known.map(l => [l, cap(t('lang_' + l))]), ['+', t('fFriendOther')]].map(([v, label]) => opt(v, other ? '+' : f.lang || '', label)).join('')}</select></label>
+        <label data-ffother${other ? '' : ' hidden'}>${t('fFriendWhich')} <input name="ff_other_${i}" value="${esc(other ? f.lang : '')}" autocomplete="off" maxlength="30"></label></div>
+        <div class="two">${field(`ff_word_${i}`, t('fFriendWord'), f.word)}${field(`ff_right_${i}`, t('fFriendRight'), f.right, `lang="${d.lang}"`, ` data-fftotal${f.partial ? ' hidden' : ''}`)}</div>
+        <label class="pick"><input type="checkbox" name="ff_partial_${i}" data-ffpartial${f.partial ? ' checked' : ''}> <span>${t('fFriendPartial')}</span></label>
+        <div class="ffparts" data-ffparts${f.partial ? '' : ' hidden'}>
+          ${field(`ff_same_${i}`, t('fFriendSame'), f.same, `lang="${d.lang}"`)}
+          <div class="two">${field(`ff_sense_${i}`, t('fFriendSense'), f.other, `lang="${d.lang}"`)}${field(`ff_alt_${i}`, t('fFriendAlt'), f.alt)}</div>
+          ${i ? '' : `<p class="sethint">${hint('fFriendHint2_')}</p>`}</div>
+        ${i ? '' : `<p class="sethint" data-fftotal${f.partial ? ' hidden' : ''}>${hint('fFriendHint_')}</p>`}</div>`;
+  };
+  return `<fieldset data-friend><legend>${t('fFriend')}</legend>
+        ${Array.from({ length: FRIEND_MAX }, (_, i) => block(i)).join('')}
+        <button type="button" class="secondary small" data-action="ff-add"${shown >= FRIEND_MAX ? ' hidden' : ''}>${t('fFriendAdd')}</button></fieldset>`;
+}
+
 function cardView() {
   const d = editing(), c = d.byId[S.cardId] || { translations: {}, examples: [] }, isNew = !d.byId[S.cardId];
   const langs = [...new Set([...Object.keys(LANG_NAMES).filter(l => l !== d.lang), ...Object.keys(c.translations)])];
@@ -1227,6 +1255,7 @@ function cardView() {
       ${GENDERED_LANGS.includes(d.lang) ? `<label>${t('fGender')} <select name="gender">${[['', art ? t('genArt', t('gen_' + art)) : t('genNone')], ['m', t('gen_m')], ['f', t('gen_f')], ['mf', t('gen_mf')]].map(([v, label]) => opt(v, c.gender || '', label)).join('')}</select></label>
       <p class="sethint">${t('fGenderHint')}</p>` : ''}
       ${c.doubt ? field('doubt', t('fDoubt'), c.doubt) : ''}
+      ${friendFields(c, d)}
       <fieldset><legend data-img1>${secondOf(c.word, c.pos, d.lang) ? t('fImg2', esc(pairOf(c.word, c.pos, d.lang)[0])) : t('fImg')}</legend>
         <img class="illus" data-preview="image" src="${esc(S.draft.image || '')}" alt="" ${S.draft.image ? '' : 'hidden'}>
         <input type="file" data-file="image" accept="image/*" aria-label="${t('fImg')}">
@@ -1254,9 +1283,22 @@ async function saveCard(form) {
   const translations = {};
   for (const el of form.querySelectorAll('[name^="tr_"]')) if (el.value.trim()) translations[el.name.slice(3)] = el.value.trim();
   if (!v('word') || !(v('definition') || Object.keys(translations).length)) { S.notice = { bad: true, text: t('errCard') }; return toast(t('errCard')); }
+  // Faux ami et mots à ne pas confondre : un bloc par langue. Un bloc commencé doit être complet (la langue, le mot qui
+  // ressemble, puis le mot juste ou l'autre mot) : rien n'est perdu sans que l'enseignant le sache.
+  const friends = []; let badFriend = '';
+  for (let i = 0; i < FRIEND_MAX && !badFriend; i++) {
+    const g = k => String(form[`ff_${k}_${i}`]?.value || '').trim(), lang = g('lang') === '+' ? g('other') : g('lang'), partial = !!form[`ff_partial_${i}`]?.checked;
+    if (!(lang || g('word') || (partial ? g('same') || g('sense') || g('alt') : g('right')))) continue;      // bloc laissé vide
+    const f = normFriends({ lang, word: g('word'), right: g('right'), partial, same: g('same'), other: g('sense'), alt: g('alt'), checked: true })?.[0];
+    if (!f || !friendReady(f) || f.lang === d.lang) badFriend = 'errFriend';
+    else if (friends.some(x => x.lang === f.lang)) badFriend = 'errFriendDup';
+    else friends.push(f);
+  }
+  if (badFriend) { S.notice = { bad: true, text: t(badFriend) }; return toast(t(badFriend)); }
+  const friend = friends.length ? friends : undefined;
   const data = { word: v('word'), definition: v('definition') || undefined, translations, examples: v('examples').split(/\n+/).map(x => x.trim()).filter(Boolean),
     situation: v('situation') || undefined, distractors: v('distractors').split('|').map(x => x.trim()).filter(Boolean),
-    theme: v('theme') || undefined, register: v('register') || undefined, family: v('family') || undefined, ipa: v('ipa') || undefined, pos: withAlso(v('pos'), !!form.also?.checked) || undefined, gender: v('gender') || undefined, doubt: v('doubt') || undefined, literal: (!!form.literal?.checked && !!safeUrl(S.draft.image) && canBeLiteral(kindOf({ pos: v('pos') }))) || undefined,
+    theme: v('theme') || undefined, register: v('register') || undefined, family: v('family') || undefined, ipa: v('ipa') || undefined, pos: withAlso(v('pos'), !!form.also?.checked) || undefined, gender: v('gender') || undefined, doubt: v('doubt') || undefined, falseFriend: friend, literal: (!!form.literal?.checked && !!safeUrl(S.draft.image) && canBeLiteral(kindOf({ pos: v('pos') }))) || undefined,
     image: safeUrl(S.draft.image) || undefined, image2: (secondOf(v('word'), v('pos'), d.lang) && safeUrl(S.draft.image2)) || undefined, audio: safeUrl(S.draft.audio) || undefined };
   d.demo = false;      // une fiche modifiée : ce n'est plus la démonstration d'origine, elle ne sera jamais remplacée
   const old = d.byId[S.cardId];
@@ -1473,6 +1515,7 @@ function raceView() {
 function startSession(id, force = false, mode = '') {
   const deck = S.decks.find(d => d.id === id);
   deck.help = helpFor(deck);
+  if (askLangs(deck, { go: 'start', force, mode })) return;
   let plan = null;
   if (planned(deck)) {
     // Plan personnel : pas de séance sans pas choisi ; la séance contient le programme du jour, ou ce qu'il en reste.
@@ -1555,6 +1598,58 @@ const face = (c, a) => faceOf(c, a?.nth);
 const illus = (c, a) => (face(c, a) ? `<img class="illus" src="${esc(face(c, a))}" alt="">` : '');
 // À la découverte d'un nom à deux formes, les deux images, dans l'ordre des deux formes.
 const duo = (c, lang) => (c.image && faceOf(c, 1) !== c.image && formsOf(c, lang).length === 2 ? `<div class="twoforms"><img class="illus" src="${esc(c.image)}" alt=""><img class="illus" src="${esc(faceOf(c, 1))}" alt=""></div>` : illus(c));
+// Faux ami et mots à ne pas confondre : la note de la fiche, à la découverte et dans le retour après une erreur, jamais
+// pendant une question. L'étudiant ne lit jamais les mots « faux ami » : une icône « attention », puis une ligne par langue
+// qu'il a dit parler (à la découverte, le signe seul : les lignes s'ouvrent au toucher). « En anglais, « actually » se traduit par « en fait ». » ; pour deux mots qui ont parfois le même sens,
+// deux lignes, une par sens du mot de la fiche : « « L'Histoire » se dit « history » en anglais. », « « Une histoire »
+// (pour enfants, par exemple) se dit « story ». ». Une ligne n'est pas montrée tant que son mot juste attend sa propre
+// question dans la séance (règle des fuites entre fiches).
+const FRIEND_LANGS = ['fr', 'en', 'es'];
+const langWord = l => (FRIEND_LANGS.includes(l) ? t('lang_' + l) : l);
+const fill = (key, ...parts) => esc(t(key, ...parts.map((_, i) => `\u0001${i}\u0002`))).replace(/\u0001(\d)\u0002/g, (m, i) => parts[+i] ?? '');
+// Un signe « attention » au trait, aux angles ronds : ni plein ni carré.
+const warnIcon = () => `<svg class="ffico" viewBox="0 0 24 24" role="img" aria-label="${esc(t('ffWarn'))}"><path d="M12 3.6c.8 0 1.5.4 1.9 1.1l7.2 12.4c.8 1.4-.2 3.2-1.9 3.2H4.8c-1.7 0-2.7-1.8-1.9-3.2L10.1 4.7c.4-.7 1.1-1.1 1.9-1.1z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M12 9.3v4.6" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><circle cx="12" cy="16.9" r="1.2" fill="currentColor"/></svg>`;
+// « Une addition (en maths) » : le mot, puis sa précision entre parenthèses.
+const senseParts = (text, word) => { const v = String(text || word || '').trim(), m = v.match(/^([^()]+?)\s*\(([^()]*)\)$/); return m ? [m[1], m[2].trim()] : [v, '']; };
+const friendsFor = card => (Array.isArray(card.falseFriend) ? card.falseFriend : []).filter(f => friendReady(f) && S.langs.includes(f.lang));
+function friendNote(card, lang, folded = false) {
+  const avoid = S.session?.pending?.(card.id), span = (text, l) => `<span${FRIEND_LANGS.includes(l) ? ` lang="${l}"` : ''}>${esc(text)}</span>`;
+  const own = text => `<b lang="${lang}">${esc(cap(text))}</b>`, gl = g => (g ? ` (${esc(g)})` : '');
+  const notes = friendsFor(card).map(f => {
+    const i = card.falseFriend.indexOf(f), name = esc(langWord(f.lang));
+    let lines;
+    if (f.partial) {
+      const [h1, g1] = senseParts(f.same, card.word), [h2, g2] = senseParts(f.other, card.word);
+      lines = [fill('ffSame', own(h1), gl(g1), span(f.word, f.lang), name), fill('ffOther', own(h2), gl(g2), span(f.alt, f.lang))];
+    } else {
+      if (avoid && (card.echoes?.ff?.[i] || []).some(id => avoid.has(id))) return null;
+      lines = [fill('ffLine', name, span(f.word, f.lang), `<b lang="${lang}">${esc(f.right)}</b>`)];
+    }
+    return lines.join('<br>');
+  }).filter(Boolean);
+  if (!notes.length) return '';
+  // À la découverte (décision du 2 décembre 2026) : le signe seul, et les lignes s'ouvrent au toucher, pour garder peu de
+  // texte sur la fiche. Dans le retour après une erreur, les lignes sont écrites en entier.
+  return folded ? `<details class="ffnote"><summary>${warnIcon()}</summary>${notes.map(x => `<p>${x}</p>`).join('')}</details>` : notes.map(x => `<p class="ffnote">${warnIcon()} ${x}</p>`).join('');
+}
+// « Autres langues que je parle » : demandé une fois, au début d'un paquet qui a de telles notes, avec les seules langues
+// de ce paquet que l'étudiant n'a pas encore vues. La réponse reste sur l'appareil (réglages) et se change dans les réglages.
+const langsToAsk = deck => [...new Set(deck.cards.flatMap(c => (Array.isArray(c.falseFriend) ? c.falseFriend : []).filter(friendReady).map(f => f.lang)))].filter(l => l !== deck.lang && !S.langsAsked.includes(l)).slice(0, 8);
+// Ouvre la question si ce paquet a des langues que l'étudiant n'a pas encore vues ; « then » dit où reprendre ensuite.
+function askLangs(deck, then) {
+  const list = langsToAsk(deck); if (!list.length) return false;
+  const help = helpFor(deck);
+  S.langsFor = { id: deck.id, ...then, list, pick: list.filter(l => l === help) }; S.view = 'langs'; S.notice = null; S.session = null; window.scrollTo?.(0, 0); render();
+  return true;
+}
+function langsView() {
+  const L = S.langsFor;
+  return `<button class="link" data-action="home">← ${t('back')}</button>
+    <h1>${t('lgTitle')}</h1>
+    <p class="banner say">${t('lgLead')}</p>
+    <ul class="placelist">${L.list.map(l => `<li><button type="button" class="pick" data-action="lang-pick" data-value="${esc(l)}" aria-pressed="${L.pick.includes(l)}">${esc(cap(langWord(l)))}</button></li>`).join('')}</ul>
+    <div class="stack"><button class="primary" data-action="lang-go">${t('next')}</button></div>`;
+}
 // Image d'appui, plus petite : partout où l'indice donné est le sens du mot, l'image l'accompagne.
 const pic = (c, a) => (face(c, a) ? `<img class="illus mid" src="${esc(face(c, a))}" alt="">` : '');
 // Phrase avec le mot étudié en gras.
@@ -1575,6 +1670,7 @@ function introView(card, lang, ex = 0) {
     ${card.ipa ? `<p class="ipa">${esc(card.ipa)}</p>` : ''}
     ${chips(card)}
     ${sense(card, lang)}
+    ${friendNote(card, lang, true)}
     ${shown ? `<p class="example" lang="${lang}">${esc(shown)}</p>` : ''}
     <button class="primary" data-action="next" autofocus>${t('gotIt')}</button>
   </div>`;
@@ -1743,6 +1839,7 @@ function feedbackView(step, lang) {
     <div class="fiche">
       <p class="recap${same ? ' spelling' : ''}">${face(card, a) ? `<img class="recapimg" src="${esc(face(card, a))}" alt="">` : ''}<b lang="${lang}">${same ? marked : esc(card.word)}</b> ${listenBtn(card)}</p>
       ${meaning(card, help) ? sense(card, lang, 'def fichedef') : ''}
+      ${friendNote(card, lang)}
       ${exs.map(e => `<p class="example">${boldIn(e, card.clozes.find(c => c.text === flat(e)), lang)}</p>`).join('')}</div>
     ${nextBtn()}
   </div>`;
@@ -2032,7 +2129,7 @@ function paint() {
   if (S.locked) { document.documentElement.lang = 'fr'; app.innerHTML = gateView(); app.querySelector('[autofocus]')?.focus({ preventScroll: true }); return; }
   document.documentElement.lang = uiLang();
   const open = [...app.querySelectorAll('details[data-k]')].filter(d => d.open).map(d => d.dataset.k);      // volets ouverts de l'accueil : ils le restent quand la page se redessine
-  app.innerHTML = (S.sandbox && !['home', 'teacher'].includes(S.view || 'home') ? sandboxBar(false) : '') + (S.view === 'session' ? sessionView() : S.view === 'done' ? doneView() : S.view === 'teacher' ? teacherView() : S.view === 'rules' ? rulesView() : S.view === 'herd' ? herdView() : S.view === 'images' ? imagesView() : S.view === 'edit' ? editView() : S.view === 'sort' && TEACHER && S.decks.some(d => d.id === S.sortId) ? sortView() : S.view === 'card' ? cardView() : S.view === 'race' ? raceView() : S.view === 'privacy' ? privacyView() : S.view === 'plan' && S.decks.some(d => d.id === S.planId && planned(d)) && S.progress[S.planId] ? planView() : S.view === 'place' && S.decks.some(d => d.id === S.placeId && planned(d)) && S.progress[S.placeId] && !S.progress[S.placeId]._plan ? placeView() : home());
+  app.innerHTML = (S.sandbox && !['home', 'teacher'].includes(S.view || 'home') ? sandboxBar(false) : '') + (S.view === 'session' ? sessionView() : S.view === 'done' ? doneView() : S.view === 'teacher' ? teacherView() : S.view === 'rules' ? rulesView() : S.view === 'herd' ? herdView() : S.view === 'images' ? imagesView() : S.view === 'edit' ? editView() : S.view === 'sort' && TEACHER && S.decks.some(d => d.id === S.sortId) ? sortView() : S.view === 'card' ? cardView() : S.view === 'race' ? raceView() : S.view === 'privacy' ? privacyView() : S.view === 'langs' && S.langsFor && S.decks.some(d => d.id === S.langsFor.id) ? langsView() : S.view === 'plan' && S.decks.some(d => d.id === S.planId && planned(d)) && S.progress[S.planId] ? planView() : S.view === 'place' && S.decks.some(d => d.id === S.placeId && planned(d)) && S.progress[S.placeId] && !S.progress[S.placeId]._plan ? placeView() : home());
   for (const d of app.querySelectorAll('details[data-k]')) if (open.includes(d.dataset.k)) d.open = true;
   holdRelease();
   if (S.view === 'session' || S.view === 'done') {
@@ -2100,6 +2197,15 @@ app.addEventListener('click', e => {
   else if (action === 'home' || action === 'quit') { stopRace(); dropRecording(); if (S.session) { saveProgress(S.session.deck.id); if (!S.session.challenge) saveMeasure(); } S.stepAt = 0; S.view = 'home'; S.session = null; window.scrollTo?.(0, 0); render(); }
   else if (action === 'teacher') { if (!TEACHER) return; if (S.session) S.session = null; S.view = 'teacher'; S.notice = null; S.confirmDel = null; window.scrollTo?.(0, 0); render(); }
   else if (action === 'set') applySetting(b.dataset.key, b.dataset.value);
+  else if (action === 'lang-pick') { const L = S.view === 'langs' ? S.langsFor : null, l = b.dataset.value; if (!L || !L.list.includes(l)) return; L.pick = L.pick.includes(l) ? L.pick.filter(x => x !== l) : [...L.pick, l]; b.setAttribute('aria-pressed', String(L.pick.includes(l))); }
+  else if (action === 'lang-go') {
+    const L = S.view === 'langs' ? S.langsFor : null; if (!L) return;
+    S.langs = langList([...S.langs.filter(l => !L.list.includes(l)), ...L.pick]); S.langsAsked = langList([...S.langsAsked, ...L.list]);
+    S.langsFor = null; S.view = 'home'; saveSettings();
+    if (L.go === 'place') openPlace(L.id); else startSession(L.id, L.force, L.mode);
+  }
+  else if (action === 'lang-set') { const l = b.dataset.value; if (!S.langsAsked.includes(l)) return; S.langs = S.langs.includes(l) ? S.langs.filter(x => x !== l) : langList([...S.langs, l]); saveSettings(); render(); app.querySelector(`[data-action=lang-set][data-value="${CSS.escape(l)}"]`)?.focus({ preventScroll: true }); }
+  else if (action === 'ff-add') { const box = b.closest('[data-friend]'), nxt = box?.querySelector('[data-ffblock][hidden]'); if (nxt) { nxt.hidden = false; nxt.querySelector('select')?.focus(); } if (box && !box.querySelector('[data-ffblock][hidden]')) b.hidden = true; }
   else if (action === 'rules') { S.view = 'rules'; window.scrollTo?.(0, 0); render(); }
   else if (action === 'privacy') { S.view = 'privacy'; S.confirmWipe = false; S.notice = null; window.scrollTo?.(0, 0); render(); }
   else if (action === 'wipe') { S.confirmWipe = true; S.armedAt = Date.now(); render(); }
@@ -2289,6 +2395,8 @@ app.addEventListener('change', e => {
   if (S.locked || sbBusy) return;
   if (e.target.dataset.file) return attach(e.target);
   if (e.target.dataset.remind) { if (S.sandbox) { e.target.value = (S.remind && S.remind.time) || '18:00'; return toast(t('sbNoRemind')); } S.remind = { ...S.remind, time: e.target.value || '18:00' }; return saveSettings(); }      // en mode essai, les vrais rappels de l'appareil ne changent pas
+  if (e.target.dataset.fflang !== undefined) { const o = e.target.closest('[data-ffblock]')?.querySelector('[data-ffother]'); if (o) o.hidden = e.target.value !== '+'; return; }      // « Autre langue » : un champ pour l'écrire
+  if (e.target.dataset.ffpartial !== undefined) { const k = e.target.closest('[data-ffblock]'); if (k) { k.querySelectorAll('[data-fftotal]').forEach(x => { x.hidden = e.target.checked; }); k.querySelector('[data-ffparts]').hidden = !e.target.checked; } return; }      // deux mots qui ont parfois le même sens : deux sens à écrire, plus de mot juste
   if (e.target.name === 'word' && e.target.form?.dataset.submit === 'card') syncSecond(e.target.form);      // la seconde image suit le mot (deux formes ou une seule)
   if (e.target.dataset.pos !== undefined) {      // la case « aussi… » n'existe que pour un verbe, un auxiliaire ou un modal
     const box = e.target.form?.querySelector('[data-also]'), dual = dualOf(e.target.value);
