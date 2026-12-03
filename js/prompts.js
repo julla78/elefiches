@@ -10,7 +10,7 @@ export const TRANSLATIONS = { fr: [], en: ['fr'], es: ['fr', 'en'] };
 export const GRIDS = ['3x3', '4x4', '5x5', '6x6', '10x9'];
 export const gridOf = g => { const [cols, rows] = String(g || '3x3').split('x').map(Number); return { cols: cols || 3, rows: rows || 3, n: (cols || 3) * (rows || 3) }; };
 
-export function buildPrompts({ lang = 'fr', level = 'A2', topic = '', count = 20, words = '', grid = '3x3', examples = 4 }) {
+export function buildPrompts({ lang = 'fr', level = 'A2', topic = '', count = 20, words = '', grid = '3x3', examples = 4, langs = '' }) {
   // Nombre de phrases d'exemple par fiche, choisi par l'enseignant : de deux à cinq, quatre par défaut. C'est un nombre exact.
   // Deux au moins : l'appli montre d'abord la première phrase (ancrage), puis fait tourner les autres (« ancrer puis varier »).
   const nEx = Math.min(5, Math.max(2, Math.round(+examples) || 4)), numEx = ['', 'une', 'deux', 'trois', 'quatre', 'cinq'][nEx];
@@ -19,7 +19,7 @@ export function buildPrompts({ lang = 'fr', level = 'A2', topic = '', count = 20
   const de = /^[aeiouh]/.test(target) ? "d'" : 'de ';
   const list = words.trim().split(/\n+/).map(w => w.trim()).filter(Boolean);
   const n = list.length || count, sitLang = ['B2', 'C1', 'C2'].includes(level) ? target : 'français';
-  const theme = topic.trim() || '(à préciser)', title = `${topic.trim() || 'Thème'} (${level})`;
+  const theme = topic.trim() || '(à préciser)', title = JSON.stringify(`${topic.trim() || 'Thème'} (${level})`).slice(1, -1);      // le titre entre dans un modèle JSON : guillemets et barres obliques inverses y sont échappés
   const trJson = tr.length ? '{' + tr.map(k => `"${k}":""`).join(',') + '}' : '{}';
   const gendered = lang === 'fr' || lang === 'es';      // langues où le genre d'un nom compte dans les exercices
   const slotEx = lang === 'en' ? '« on » (on Monday), « in » (in May) et « at » (at noon)' : lang === 'es' ? '« el » (el lunes), « en » (en mayo) et « a » (a las dos)' : '« le » (le lundi), « en » (en mai), « au » (au printemps) et « à » (à midi)';
@@ -42,7 +42,12 @@ export function buildPrompts({ lang = 'fr', level = 'A2', topic = '', count = 20
   // à l'IA sont celles des traductions du paquet quand il en a ; sinon l'anglais, que beaucoup d'étudiants d'un cours de langue
   // connaissent. Une note douteuse n'est pas écrite : elle apprendrait une chose fausse. Un mot dont un sens est commun aux deux
   // langues n'est jamais appelé « faux ami » : c'est le second cas, deux sens du mot de la fiche, chacun avec son mot.
-  const trapLangs = tr.filter(k => k !== lang && NAMES[k]), trapList = trapLangs.length ? trapLangs.map(k => `"${k}" (${NAMES[k]})`).join(', ') : lang === 'en' ? '"fr" (français)' : '"en" (anglais)';
+  // « Langues de mes étudiants » (facultatif, écrit par l'enseignant) : les notes entre langues ne sont demandées que pour ces langues.
+  // Le texte est réduit à des lettres, des virgules et des espaces avant d'entrer dans le prompt (80 caractères au plus).
+  const spoken = String(langs || '').replace(/[^\p{L}\s,'’-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 80).split(/\s*,\s*/).map(x => x.trim()).filter(Boolean).slice(0, 8);
+  const trapLangs = tr.filter(k => k !== lang && NAMES[k]);
+  const trapList = spoken.length ? `${spoken.join(', ')} (ce sont les langues de mes étudiants : n'écris de note que pour elles, jamais pour la langue étudiée ; dans "lang", écris le code à deux lettres de la langue, par exemple "en", "es" ou "ar")`
+    : trapLangs.length ? trapLangs.map(k => `"${k}" (${NAMES[k]})`).join(', ') : lang === 'en' ? '"fr" (français)' : '"en" (anglais)';
   const FFX = {
     fr: ['« actuellement »', '{"lang":"en","word":"actually","right":"en fait"}', '« une histoire »', '{"lang":"en","word":"history","partial":true,"same":"L\'Histoire","other":"Une histoire (pour enfants, par exemple)","alt":"story"}'],
     en: ['« actually »', '{"lang":"fr","word":"actuellement","right":"currently"}', '« a character »', '{"lang":"fr","word":"caractère","partial":true,"same":"A character (personality)","other":"A character (in a story)","alt":"personnage"}'],

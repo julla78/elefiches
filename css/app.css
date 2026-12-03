@@ -498,6 +498,15 @@ select { max-width: 100%; min-width: 0; }
 .footlinks { display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: center; margin: 16px 0 0; padding: 0 18px; }
 .footlinks .link { margin: 0; padding: 0; min-height: 44px; color: var(--muted); }
 .tools .toolrow .ic { margin-right: 4px; }
+/* « Ouvrir un paquet reçu » : toucher, ou glisser-déposer. Le cadre en pointillé dit qu'on peut y lâcher un fichier ; la seconde
+   ligne ne s'affiche que là où l'on a une souris. Le texte garde le retrait des autres lignes (règle d'alignement B). */
+.tools .toolrow.dropzone { padding-top: 18px; padding-bottom: 18px; }
+.dropzone::before { content: ""; position: absolute; inset: 7px; border: 2px dashed var(--brand-line); border-radius: 12px; pointer-events: none; }
+.dropzone .droptext { display: flex; flex-direction: column; gap: 2px; }
+.dropzone .drophint { display: none; font-size: .88rem; font-weight: 600; }
+@media (hover: hover) and (pointer: fine) { .dropzone .drophint { display: block; } }
+.dropzone.over { background: var(--brand-soft); color: var(--brand-text); }
+.dropzone.over::before { border-color: var(--brand); border-style: solid; }
 .footlinks .link { text-align: left; }
 /* La forme demandée (« au féminin »), surlignée dans la consigne elle-même. */
 .formword { padding: 1px 6px; border-radius: 6px; background: var(--brand-soft); color: var(--brand-text); font-weight: 800; }

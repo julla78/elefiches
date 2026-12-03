@@ -1,6 +1,6 @@
 // Pachynapse — interface : accueil, espace enseignant, session, bilan.
 import * as store from './store.js';
-import { deckFromCSV, deckFromJSON, deckFromAnki, mergeDecks, audit, REGISTERS, safeKey, deckToJSON, looksJSON, levelIn, prepare, serialize, hash, demoDeck, MODELS, safeUrl, LEVELS, PLAN_DAYS, adviseDays, normFriends, friendReady, FRIEND_MAX, friendLang, deckLangs } from './deck.js';
+import { deckFromCSV, deckFromJSON, deckFromAnki, mergeDecks, audit, REGISTERS, safeKey, deckToJSON, looksJSON, levelIn, prepare, serialize, hash, demoDeck, MODELS, safeUrl, safeAudio, DEMO_IMAGES, DEMO_IMAGES2, LEVELS, PLAN_DAYS, adviseDays, normFriends, friendReady, FRIEND_MAX, friendLang, deckLangs } from './deck.js';
 import { summary, boxOf, dueInDays, isNew, isDue, stageOf, HERD_BOX, shiftProgress, nextDueIn } from './scheduler.js';
 import { Session, Challenge, Tour, Placement, meaning, gloss, pickNew, judge, roomFor, buildActivity, ANCHOR_BOX, SELF, kindOf, suggestKind, genderOf, needsGender, GENDERED_LANGS, cleanFirst, formsOf, faceOf } from './session.js';
 import { clozeParts, norm, noAcc, noArt, diffParts, remark, spoken, slug } from './match.js';
@@ -30,7 +30,7 @@ const siteBase = () => location.origin + location.pathname.replace(/[^/]*\.html$
 const plainSp = s => String(s).replace(/\u00a0/g, ' ');      // espaces insécables de l'interface ramenées à des espaces simples
 const colon = () => (uiLang() === 'fr' ? '\u00a0:' : ':');      // « Exemple : » en français, « Example: » en anglais et en espagnol
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const S = { locked: GATED, lang: 'auto', minutes: 5, maxNew: 3, help: 'fr', sound: true, voice: true, remind: { time: '18:00', days: 'daily' }, savedAt: 0, decks: [], progress: {}, view: 'home', notice: null, toast: null, confirmReset: null, confirmDel: null, editId: null, cardId: null, draft: {}, local: null, gate: false, builder: { lang: 'fr', level: '', topic: '', count: 20, words: '', grid: '3x3', examples: 4 }, sheets: [], loose: [], perm: 0, sandbox: false, sbDays: 0, confirmSb: false, measure: emptyMeasure(), planId: null, stepAt: 0, langs: [], langsAsked: [], langsOther: false, langsFor: null, hello: null, helloDue: null };
+const S = { locked: GATED, lang: 'auto', minutes: 5, maxNew: 3, help: 'fr', sound: true, voice: true, remind: { time: '18:00', days: 'daily' }, savedAt: 0, decks: [], progress: {}, view: 'home', notice: null, toast: null, confirmReset: null, confirmDel: null, editId: null, cardId: null, draft: {}, local: null, gate: false, builder: { lang: 'fr', level: '', topic: '', count: 20, words: '', grid: '3x3', examples: 4, langs: '' }, sheets: [], loose: [], perm: 0, sandbox: false, sbDays: 0, confirmSb: false, measure: emptyMeasure(), planId: null, stepAt: 0, langs: [], langsAsked: [], langsOther: false, langsFor: null, hello: null, helloDue: null };
 // Langue des consignes et du feedback. En mode automatique : français jusqu'au niveau B1,
 // langue apprise à partir de B2 (règle fixée par la responsable du projet). L'étudiant peut toujours choisir lui-même.
 function uiLang() {
@@ -358,7 +358,7 @@ async function load() {
       if (!res.ok) throw new Error('link');
       const deck = deckFromJSON(JSON.stringify(await res.json()), undefined, undefined, true);      // JSON strict : un fichier qui serait aussi lisible comme un script est refusé
       S.progress[deck.id] ??= cleanProgress(await store.get(pkey(deck.id)));      // la progression d'abord : un redessin entre les deux ne doit jamais trouver un paquet sans elle
-      keepDoubts(deck);
+      await hardenImages(deck); keepDoubts(deck);
       S.decks = [...S.decks.filter(d => d.id !== deck.id && !(pristineDemo(d) && !S.sandbox && !Object.keys(S.progress[d.id] || {}).filter(k => !k.startsWith('_')).length)), deck];
       await saveDecks(); S.notice = { text: t('opened', deck.name) };
     } catch { S.notice = { bad: true, text: t('errLink') }; }
@@ -375,9 +375,9 @@ function keepDoubts(deck) {
   const old = S.decks.find(d => d.id === deck.id); if (!old?.byId) return;
   for (const c of deck.cards) if (!c.doubt && Object.hasOwn(old.byId, c.id) && typeof old.byId[c.id].doubt === 'string') c.doubt = old.byId[c.id].doubt;
   // Une note déjà confirmée ici le reste si le fichier la redonne à l'identique (le fichier seul ne confirme rien dans l'espace enseignant).
-  // Même fiche ET même mot : une note ne suit pas un mot qui a changé.
+  // Même fiche, même mot, même sens ET même langue de paquet : une note ne suit pas une fiche qui a changé.
   const sameNote = (x, y) => ['lang', 'word', 'right', 'partial', 'same', 'other', 'alt'].every(k => x[k] === y[k]);
-  for (const c of deck.cards) if (c.falseFriend && Object.hasOwn(old.byId, c.id) && old.byId[c.id].word === c.word) for (const f of c.falseFriend) if ((old.byId[c.id].falseFriend || []).some(o => o.checked === true && sameNote(o, f))) f.checked = true;
+  for (const c of deck.cards) if (c.falseFriend && old.lang === deck.lang && Object.hasOwn(old.byId, c.id) && old.byId[c.id].word === c.word && old.byId[c.id].definition === c.definition) for (const f of c.falseFriend) if ((old.byId[c.id].falseFriend || []).some(o => o.checked === true && sameNote(o, f))) f.checked = true;
 }
 const saveDecks = () => store.set('decks', S.decks.map(serialize));
 const saveSettings = () => store.set('settings', { lang: S.lang, minutes: S.minutes, maxNew: S.maxNew, help: S.help, sound: S.sound, voice: S.voice, remind: S.remind, savedAt: S.savedAt, langs: S.langs, langsAsked: S.langsAsked, langsOther: S.langsOther });
@@ -881,7 +881,7 @@ function home() {
       <div class="stack"><button class="secondary" data-action="remind">${ICON.cal} ${t('remAdd')}</button></div>
       <p class="sethint">${t('remHint')}</p>
     </details>`}
-    <label class="toolrow filelabel">${ICON.open} ${t('openPacket')}<input type="file" class="vh" data-file="packet" accept=".json,.zip,.apkg,application/json,application/zip"></label>
+    <label class="toolrow filelabel dropzone">${ICON.open} <span class="droptext">${t('openPacket')}<small class="drophint">${t('dropHint')}</small></span><input type="file" class="vh" data-file="packet" accept=".json,.zip,.apkg,application/json,application/zip"></label>
     </section>
     <p class="footlinks">${TEACHER ? `<button class="link" data-action="teacher">${t('teacher')}</button>` : ''}<button class="link" data-action="privacy">${t('pvLink')}</button></p>`;
 }
@@ -927,6 +927,7 @@ function teacherView() {
         <label>${t('bCount')} <input data-b="count" type="number" min="3" max="500" inputmode="numeric" value="${B.count}"><span class="sethint">${t('bCountHint')}</span></label>
         <label>${t('bEx')} <select data-b="examples">${[2, 3, 4, 5].map(n => opt(n, B.examples, t('bExN', n))).join('')}</select><span class="sethint">${t('bExHint')}</span></label>
         <p class="banner" role="status" data-exwarn${+B.examples > 2 ? ' hidden' : ''}>${+B.examples === 2 ? t('bExWarn2') : ''}</p>
+        <label>${t('bLangs')} <input data-b="langs" value="${esc(B.langs || '')}" placeholder="${t('bLangsPh')}" maxlength="80" autocomplete="off"><span class="sethint">${t('bLangsHint')}</span></label>
         <details class="more"${B.words ? ' open' : ''}><summary>${t('bWordsSum')}</summary>
           <label>${t('bWords')} <textarea data-b="words" rows="4">${esc(B.words)}</textarea><span class="sethint">${t('bWordsHint')}</span></label></details>
       </div></section>
@@ -988,7 +989,9 @@ const ERR = { 'too-many': 'errMany', 'zip-big': 'errBig', zip: 'errEmpty', 'anki
 
 // Import : un texte collé ou un fichier de paquet (.json, .csv), accompagné ou non d'images, de sons et de planches,
 // le tout éventuellement réuni dans une archive .zip. Rien n'est envoyé nulle part : tout est lu sur l'appareil.
+let importing = false;      // un import à la fois : deux dépôts rapprochés ne se mélangent pas
 async function importPacket({ files = [], text = '', name = '', lang = 'fr', level = '', home = false, days = 0, seen = false }) {
+  if (importing) return; importing = true;
   try {
     files = files.map(f => ({ name: f.name, blob: f }));
     const budget = { left: 250e6 };                 // place totale pour tout ce qui se décompresse pendant cet import
@@ -1014,15 +1017,19 @@ async function importPacket({ files = [], text = '', name = '', lang = 'fr', lev
     // Plusieurs paquets Anki choisis ensemble : ils sont réunis en un seul paquet.
     const fromAnki = k => { const d = deckFromAnki(k.db, ankis.length > 1 ? '' : name, lang, level || levelIn(name) || levelIn(k.file)); if (d.levelGuessed && levelIn(d.name)) d.levelGuessed = false; return d; };
     const deck = ankis.length > 1 ? mergeDecks(ankis.map(fromAnki), name) : anki ? fromAnki(anki)
-      : looksJSON(text) ? deckFromJSON(text, name, level, !!home) : deckFromCSV(text, name, lang, level || levelIn(name));      // reçu par un étudiant : la confirmation de l'enseignant est gardée
+      : looksJSON(text) ? deckFromJSON(text, name, level, !!home && !TEACHER) : deckFromCSV(text, name, lang, level || levelIn(name));      // reçu par un étudiant : la confirmation de l'enseignant est gardée ; dans l'espace enseignant, même ouvert depuis l'accueil, un fichier ne confirme rien
+    const room = { left: 2000e6 };      // réserve de points pour toutes les images de cet import : un fichier forgé ne peut pas occuper l'appareil sans fin
+    let lost = await hardenImages(deck, room);      // images intégrées au fichier : redessinées en pixels avant tout le reste
     if (deck.levelGuessed && !home) throw new Error('no-level');      // l'enseignant choisit le niveau ; un paquet reçu par un étudiant s'ouvre quand même
     const media = files.filter(f => f !== packet), kind = f => (f.blob.type || typeOf(f.name)).split('/')[0];
     const base = n => n.split('/').pop().toLowerCase(), stem = n => base(n).replace(/\.\w+$/, '');
     const find = (k, ref) => media.find(f => kind(f) === k && base(f.name) === base(ref)) || media.find(f => kind(f) === k && stem(f.name) === stem(ref));
     const used = new Set(), local = u => u && !/^(https?:|data:)/i.test(u);
+    const pic = async blob => { try { return safeUrl(await imageToDataURL(blob, room)); } catch { lost++; return ''; } };      // image illisible : écartée et comptée, l'import continue
+    const sound = async f => safeAudio(await blobToDataURL(new Blob([f.blob], { type: f.blob.type || typeOf(f.name) })));
     for (const c of deck.cards) {          // images et sons désignés par leur nom de fichier
-      for (const k of ['image', 'image2']) if (local(c[k])) { const f = find('image', c[k]), u = f ? safeUrl(await imageToDataURL(f.blob)) : ''; if (f) used.add(f); if (u) c[k] = u; else delete c[k]; }      // image trop lourde : écartée tout de suite, comme au rechargement
-      if (local(c.audio)) { const f = find('audio', c.audio); if (f && f.blob.size <= 600 * 1024) { c.audio = await blobToDataURL(f.blob); used.add(f); } else delete c.audio; }
+      for (const k of ['image', 'image2']) if (local(c[k])) { const f = find('image', c[k]), u = f ? await pic(f.blob) : ''; if (f) used.add(f); if (u) c[k] = u; else delete c[k]; }      // image trop lourde : écartée tout de suite, comme au rechargement
+      if (local(c.audio)) { const f = find('audio', c.audio); const u = f && f.blob.size <= 600 * 1024 ? await sound(f) : ''; if (f) used.add(f); if (u) c.audio = u; else { delete c.audio; if (f) lost++; } }      // un son doit être un vrai fichier son, de 600 Ko au plus
     }
     let images = media.filter(f => kind(f) === 'image' && !used.has(f));
     S.sheets = []; S.loose = []; S.perm = 0;
@@ -1031,16 +1038,16 @@ async function importPacket({ files = [], text = '', name = '', lang = 'fr', lev
       const squash = x => noAcc(norm(x)).replace(/[^a-z0-9]/g, '');
       for (const f of images) {
         const name = squash(stem(f.name)), c = name && deck.cards.find(c => !c.image && [c.key, noArt(c.key)].map(squash).includes(name));
-        if (c) { const url = safeUrl(await imageToDataURL(f.blob)); if (url) c.image = url; used.add(f); }      // image trop lourde : écartée, comme au rechargement
+        if (c) { const url = await pic(f.blob); if (url) c.image = url; used.add(f); }      // image trop lourde : écartée, comme au rechargement
       }
-      for (const f of images.filter(f => !used.has(f)).slice(0, 200)) { const url = safeUrl(await imageToDataURL(f.blob)); if (url) S.loose.push(url); }
+      for (const f of images.filter(f => !used.has(f)).slice(0, 200)) { const url = await pic(f.blob); if (url) S.loose.push(url); }
     }
     await ensureProgress(deck.id); keepDoubts(deck);
     // Rythme du paquet. Dans l'espace enseignant, ce qui est saisi au moment de l'import l'emporte ; sinon le fichier ; sinon
     // le réglage du paquet qu'on remplace (un fichier refait par une IA ne le contient jamais). Un paquet reçu par un
     // étudiant est pris tel quel : c'est le fichier de l'enseignant qui fait foi.
     let fromFile = '';
-    if (!home) {
+    if (!home || TEACHER) {      // dans l'espace enseignant, même ouvert depuis l'accueil : le rythme écrit dans le fichier est annoncé
       const old = S.decks.find(d => d.id === deck.id), typed = adviseDays(days);
       // Un rythme écrit dans le fichier (par une IA, par un tiers) et non saisi ici est annoncé : l'enseignant doit le voir.
       if ((deck.days && !typed) || (deck.seen && !seen)) fromFile = ' ' + t('importedRhythm', deck.days && !typed ? deck.days : '–', t(deck.seen && !seen ? 'rhYes' : 'rhNo'));
@@ -1048,12 +1055,14 @@ async function importPacket({ files = [], text = '', name = '', lang = 'fr', lev
     }
     S.decks = [...S.decks.filter(d => d.id !== deck.id), deck];
     await saveDecks();
-    S.notice = { text: t('imported', deck.name, deck.cards.length, deck.skipped) + fromFile, sort: sortNotice(deck) };
+    // L'étudiant lit une seule phrase (décision du 3 décembre) ; l'enseignant lit le compte, et ce qui a été écarté par le contrôle.
+    S.notice = home && !TEACHER ? { text: t('importedHome') } : { text: t('imported', deck.name, deck.cards.length, deck.skipped) + fromFile + (lost ? ' ' + t('importedLost', lost) : ''), sort: sortNotice(deck) };
     const toCheck = S.sheets.length || S.loose.length || deck.cards.some(c => c.image || c.sheet);   // toute image se vérifie d'un coup d'œil
-    S.imgId = deck.id; S.view = toCheck && !home ? 'images' : 'home';
+    S.imgId = deck.id; if (S.view !== 'session' && S.view !== 'done') S.view = toCheck && !home ? 'images' : 'home';      // une séance commencée pendant un long import n'est pas interrompue
   } catch (e) {
     S.notice = { bad: true, text: t(ERR[e.message] || 'errEmpty') };
-  }
+  } finally { importing = false; }
+  if (S.view === 'session' || S.view === 'done') return;      // une séance commencée pendant un long import n'est pas interrompue
   window.scrollTo?.(0, 0); render();
 }
 
@@ -1072,14 +1081,22 @@ function nthPerm(arr, n) {
 }
 // Découpe chaque planche selon la grille du paquet et pose chaque dessin sur la fiche qui le réclame (« P1-3 » : planche 1, case 3).
 async function cutSheets(deck, sheets) {
-  const bmps = await Promise.all(sheets.map(f => createImageBitmap(f.blob))), G = gridOf(deck.grid); let n = 0;
+  // Une planche est lue comme toute image : sa taille est vérifiée AVANT le décodage (60 millions de points par planche,
+  // 600 millions pour l'ensemble, soixante planches au plus) ; une planche hors bornes ou illisible est ignorée.
+  const room = { left: 600e6 }, bmps = [], G = gridOf(deck.grid); let n = 0;
+  for (const f of sheets.slice(0, 60)) {
+    const u = URL.createObjectURL(f.blob); let bmp = null;
+    try { const im = await loadImage(u), w = im.naturalWidth, h = im.naturalHeight; if (w > 0 && h > 0 && w * h <= 60e6 && (room.left -= w * h) >= 0) bmp = await createImageBitmap(im); } catch { /* planche illisible */ } finally { URL.revokeObjectURL(u); }
+    bmps.push(bmp);
+  }
   for (const [c, from, to] of deck.cards.flatMap(c => [[c, 'sheet', 'image'], [c, 'sheet2', 'image2']])) {      // « sheet2 » : la case de la seconde forme
     const m = (c[from] || '').match(/^P(\d+)-(\d+)$/i), bmp = m && bmps[m[1] - 1], cell = m ? +m[2] : 0;
     if (!bmp || cell < 1 || cell > G.n) continue;
     const w = bmp.width / G.cols, h = bmp.height / G.rows, edge = 0.04, k = Math.min(1, 480 / Math.max(w, h)), cv = document.createElement('canvas');
     cv.width = Math.round(w * (1 - 2 * edge) * k); cv.height = Math.round(h * (1 - 2 * edge) * k);
     cv.getContext('2d').drawImage(bmp, ((cell - 1) % G.cols + edge) * w, (Math.floor((cell - 1) / G.cols) + edge) * h, w * (1 - 2 * edge), h * (1 - 2 * edge), 0, 0, cv.width, cv.height);
-    c[to] = canvasToDataURL(cv); n++;
+    if (cv.width < 1 || cv.height < 1) continue;      // planche trop petite pour sa grille : pas d'image vide
+    const cut = safeUrl(canvasToDataURL(cv)); if (cut) { c[to] = cut; n++; }
   }
   return n;
 }
@@ -1315,7 +1332,7 @@ async function saveCard(form) {
   const data = { word: v('word'), definition: v('definition') || undefined, translations, examples: v('examples').split(/\n+/).map(x => x.trim()).filter(Boolean),
     situation: v('situation') || undefined, distractors: v('distractors').split('|').map(x => x.trim()).filter(Boolean),
     theme: v('theme') || undefined, register: v('register') || undefined, family: v('family') || undefined, ipa: v('ipa') || undefined, pos: withAlso(v('pos'), !!form.also?.checked) || undefined, gender: v('gender') || undefined, doubt: v('doubt') || undefined, falseFriend: friend, literal: (!!form.literal?.checked && !!safeUrl(S.draft.image) && canBeLiteral(kindOf({ pos: v('pos') }))) || undefined,
-    image: safeUrl(S.draft.image) || undefined, image2: (secondOf(v('word'), v('pos'), d.lang) && safeUrl(S.draft.image2)) || undefined, audio: safeUrl(S.draft.audio) || undefined };
+    image: safeUrl(S.draft.image) || undefined, image2: (secondOf(v('word'), v('pos'), d.lang) && safeUrl(S.draft.image2)) || undefined, audio: safeAudio(S.draft.audio) || undefined };
   d.demo = false;      // une fiche modifiée : ce n'est plus la démonstration d'origine, elle ne sera jamais remplacée
   const old = d.byId[S.cardId];
   if (old) { delete old.marks; Object.assign(old, data); } else d.cards.push({ id: 'c' + hash(data.word + Date.now()), extra: {}, ...data });
@@ -1325,13 +1342,38 @@ async function saveCard(form) {
 
 // Réduit une image à 640 pixels de côté au plus, pour que les paquets restent légers.
 const blobToDataURL = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
-const canvasToDataURL = cv => { const webp = cv.toDataURL('image/webp', 0.85); return webp.startsWith('data:image/webp') ? webp : cv.toDataURL('image/jpeg', 0.85); };
-async function imageToDataURL(file) {
-  if ((file.type || '') === 'image/svg+xml') return blobToDataURL(file);
-  const bmp = await createImageBitmap(file), k = Math.min(1, 640 / Math.max(bmp.width, bmp.height));
-  const cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(bmp.width * k)); cv.height = Math.max(1, Math.round(bmp.height * k));      // une image très allongée garde au moins un pixel
-  cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
-  return canvasToDataURL(cv);
+const canvasToDataURL = (cv, clear = false) => { const webp = cv.toDataURL('image/webp', 0.85); return webp.startsWith('data:image/webp') ? webp : cv.toDataURL(clear ? 'image/png' : 'image/jpeg', 0.85); };      // un dessin garde son fond transparent
+// Toute image qui entre dans l'appli est redessinée en pixels par l'appareil, dessins vectoriels compris : du fichier reçu,
+// il ne reste que des points de couleur (ni texte caché, ni script, ni lien). Une image illisible est écartée.
+const loadImage = src => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('image')); im.src = src; });
+// Bornes, vérifiées AVANT de dessiner (c'est le dessin qui décode l'image) : 60 millions de points par image, et, pendant
+// un import, une réserve commune à toutes les images du fichier (« room »). Au-delà, l'image est écartée.
+async function redraw(src, vector, room) {
+  const im = await loadImage(src); let w = im.naturalWidth, h = im.naturalHeight;
+  if (!(w > 0 && h > 0)) { w = 480; h = 480; }      // dessin vectoriel sans taille déclarée
+  if (w * h > 60e6 || (room && (room.left -= w * h) < 0)) throw new Error('image-big');
+  const k = vector ? 640 / Math.max(w, h) : Math.min(1, 640 / Math.max(w, h)), cv = document.createElement('canvas');
+  cv.width = Math.max(1, Math.round(w * k)); cv.height = Math.max(1, Math.round(h * k));
+  cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
+  return canvasToDataURL(cv, vector);      // un dessin que le navigateur refuse de relire (canevas verrouillé) lève une erreur : il est écarté
+}
+const viaBlob = async (blob, vector, room) => { const u = URL.createObjectURL(blob); try { return await redraw(u, vector, room); } finally { URL.revokeObjectURL(u); } };
+// Images intégrées à un fichier reçu (paquet, lien de partage, sauvegarde) : chacune est redessinée ; les dessins de la démonstration,
+// écrits dans l'appli elle-même, restent tels quels. Rend le nombre d'images écartées.
+const OWN_ART = new Set([...Object.values(DEMO_IMAGES), ...Object.values(DEMO_IMAGES2)]);
+async function hardenImages(deck, room = { left: 2000e6 }) {
+  let lost = 0;
+  for (const c of deck.cards) for (const k of ['image', 'image2']) {
+    const u = c[k]; if (typeof u !== 'string' || !/^data:/i.test(u) || OWN_ART.has(u)) continue;
+    let out = ''; try { out = safeUrl(await redraw(u, /^data:image\/svg\+xml/i.test(u), room)); } catch { /* illisible, ou refusée par le navigateur */ }
+    if (out) c[k] = out; else { delete c[k]; lost++; }
+  }
+  return lost;
+}
+async function imageToDataURL(file, room) {
+  const vector = (file.type || '') === 'image/svg+xml';
+  try { return await viaBlob(file, vector, room); }
+  catch (e) { if (vector || file.type || e?.message === 'image-big') throw e; return viaBlob(new Blob([file], { type: 'image/svg+xml' }), true, room); }      // fichier sans type annoncé (archive) : essayé comme dessin vectoriel, sinon écarté
 }
 
 async function attach(input) {
@@ -1344,7 +1386,8 @@ async function attach(input) {
     if (kind === 'image' || kind === 'image2') S.draft[kind] = await imageToDataURL(file);
     else {
       if (file.size > 600 * 1024) return toast(t('tooBig', 600));
-      S.draft.audio = await blobToDataURL(file);
+      const u = safeAudio(await blobToDataURL(file)); if (!u) return toast(t('badSound'));      // le contenu doit être un vrai son, pas seulement le nom du fichier
+      S.draft.audio = u;
     }
     showDraft();
   } catch { toast(t('errEmpty')); }
@@ -1416,7 +1459,7 @@ async function restoreBackup(file) {
   const decks = [];
   for (const raw of b.decks) {
     let d; try { d = deckFromJSON(JSON.stringify(raw), undefined, undefined, true); } catch { continue; }
-    d.id = safeKey(raw?.id) || d.id;
+    d.id = safeKey(raw?.id) || d.id; await hardenImages(d);
     const cur = S.progress[d.id] || cleanProgress(await store.get(pkey(d.id)));
     decks.push({ deck: d, saved: b.progress[d.id], replaced: countReplaced(cur, b.progress[d.id]), added: countAdded(cur, b.progress[d.id]), late: countLate(cur, b.progress[d.id]), fresh: !S.decks.some(x => x.id === d.id) });
   }
@@ -2158,6 +2201,14 @@ function hello() {
   if (!svg || done >= durationOf(S.hello.id)) { S.hello = null; pachyStop(); return; }
   const mine = S.hello; pachyPlay(svg, mine.id, done, () => { if (S.hello === mine) S.hello = null; });
 }
+// Glisser-déposer. Sur l'accueil, un fichier lâché n'importe où s'ouvre comme un paquet reçu (la zone en pointillé le montre) ;
+// ailleurs il est ignoré : sans cela, le navigateur quitterait l'appli pour afficher le fichier. Un champ de fichier garde son dépôt.
+const dragged = e => [...(e.dataTransfer?.types || [])].includes('Files') && !e.target?.closest?.('input[type=file]');
+const dropHere = () => S.view === 'home' && !S.locked && !S.session ? app.querySelector('.dropzone') : null;
+const dropOff = () => { for (const z of document.querySelectorAll('.dropzone.over')) z.classList.remove('over'); };
+document.addEventListener('dragover', e => { if (!dragged(e)) return; e.preventDefault(); const z = dropHere(); e.dataTransfer.dropEffect = z ? 'copy' : 'none'; z?.classList.add('over'); });
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) dropOff(); });
+document.addEventListener('drop', e => { if (!dragged(e)) return; e.preventDefault(); const z = dropHere(); dropOff(); if (z && e.dataTransfer.files.length) importPacket({ files: [...e.dataTransfer.files], home: true }); });
 const hush = () => { if (S.hello) { S.hello = null; pachyStop(); } };      // le geste passe l'animation ET agit : rien n'est retenu
 for (const ev of ['pointerdown', 'keydown', 'click']) document.addEventListener(ev, hush, true);
 function render() {
@@ -2307,7 +2358,7 @@ app.addEventListener('click', e => {
   }
   else if (action === 'card') { if (!TEACHER || !editing()) return; const c = Object.hasOwn(editing().byId, id) ? editing().byId[id] : undefined; S.cardId = id; S.draft = { image: c?.image, image2: c?.image2, audio: c?.audio }; S.notice = null; S.view = 'card'; window.scrollTo?.(0, 0); render(); }
   else if (action === 'clear') { S.draft[b.dataset.key] = undefined; const f = b.closest('form'), u = f[b.dataset.key + 'Url']; if (u) u.value = ''; for (const i of f.querySelectorAll('input[type=file][data-file]')) if (i.dataset.file === b.dataset.key) i.value = ''; showDraft(); }      // le champ de fichier est vidé aussi : sans cela, rechoisir le même fichier ne ferait rien
-  else if (action === 'test-audio') { const f = b.closest('form'); speak({ word: f.word.value, audio: safeUrl(S.draft.audio) }, editing().lang); }
+  else if (action === 'test-audio') { const f = b.closest('form'); speak({ word: f.word.value, audio: safeAudio(S.draft.audio) }, editing().lang); }
   else if (action === 'del-card') {
     // La fiche n'est pas détruite : elle passe dans « Fiches supprimées », d'où l'enseignant peut la remettre. La
     // progression des étudiants, rangée par identifiant de fiche, n'est pas touchée : une fiche remise la retrouve.

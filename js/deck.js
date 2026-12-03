@@ -202,6 +202,21 @@ export function safeUrl(u) {
   return u.length <= 200 && /^(?:[\w -]+\/)*[\w -]+(?:\.[\w-]+)+$/.test(u) ? u : '';       // chemin relatif simple : ni « / » initial, ni « .. », ni « % »
 }
 
+// Sons : seulement des types audio connus, 600 Ko au plus, et un contenu qui commence comme un vrai fichier son. Les premiers
+// octets sont lus : le nom et le type annoncés ne suffisent pas. Sinon, un fichier rangé à côté de l'application.
+export const AUDIO_MAX = 600 * 1024;
+const AUDIO_TYPE = /^data:(?:audio\/(?:mpeg|mp3|mp4|m4a|x-m4a|aac|x-aac|aacp|ogg|opus|wav|x-wav|wave|webm|flac|x-flac)|video\/webm)(?:;[\w=. +-]*)*;base64,/i;
+export function soundOk(u) {
+  if (typeof u !== 'string') return false;
+  const m = AUDIO_TYPE.exec(u.slice(0, 120)); if (!m) return false;
+  const body = u.length - m[0].length; if (body < 16 || body * 3 / 4 > AUDIO_MAX + 2) return false;
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(u.slice(m[0].length))) return false;      // rien d'autre que du base64 jusqu'au bout : pas de texte ajouté derrière le son
+  let b; try { b = atob(u.slice(m[0].length, m[0].length + 32)); } catch { return false; }
+  const at = (i, s) => b.startsWith(s, i), c = i => b.charCodeAt(i);
+  return at(0, 'ID3') || (c(0) === 0xff && (c(1) & 0xe0) === 0xe0) || at(0, 'OggS') || (at(0, 'RIFF') && at(8, 'WAVE')) || at(0, 'fLaC') || at(4, 'ftyp') || (c(0) === 0x1a && c(1) === 0x45 && c(2) === 0xdf && c(3) === 0xa3);
+}
+export const safeAudio = u => { u = typeof u === 'string' ? u.trim() : ''; return /^data:/i.test(u) ? (soundOk(u) ? u : '') : safeUrl(u); };
+
 // Champ « image » d'une fiche : une case de planche (« P1-3 ») ou une image sûre.
 // Repère d'une case de planche d'images : « P2-5 ». Trois chiffres au plus de chaque côté, partout où il est lu.
 const SHEET = /^P\d{1,3}-\d{1,3}$/i;
@@ -241,7 +256,7 @@ export function deckFromRows(rows, name, lang = 'fr', level) {
       if (!v) return;
       if (col === 'example') c.examples.push(v);
       else if (col.startsWith('tr:')) c.translations[col.slice(3)] = v;
-      else if (col === 'image' || col === 'image2' || col === 'audio') { const u = col === 'audio' ? safeUrl(v) : imgRef(v); if (u) c[col] = u; }
+      else if (col === 'image' || col === 'image2' || col === 'audio') { const u = col === 'audio' ? safeAudio(v) : imgRef(v); if (u) c[col] = u; }
       else if (col === 'distractors') c.distractors = v.split('|').map(x => x.trim()).filter(Boolean);
       else if (/^ff[0-3]?:/.test(col)) { const i = col[2] === ':' ? 0 : +col[2]; ((c.falseFriend ??= [])[i] ??= {})[col.slice(col.indexOf(':') + 1)] = cut(v, 200); }
       else if (col.startsWith('extra:')) { if (Object.keys(c.extra).length < 20) c.extra[col.slice(6, 86)] = cut(v, 300); }   // colonnes non reconnues : bornées (20 par fiche, 300 caractères)
@@ -413,7 +428,7 @@ export function prepare(deck) {
     ids.add(c.id);
     if (c.image && !imgRef(c.image)) delete c.image;
     if (c.image2 !== undefined && !imgRef(c.image2)) delete c.image2;      // image de la seconde forme : mêmes bornes que la première
-    if (c.audio && !safeUrl(c.audio)) delete c.audio;
+    if (c.audio && !safeAudio(c.audio)) delete c.audio;
     if (c.translations && typeof c.translations === 'object') c.translations = Object.fromEntries(Object.entries(c.translations).filter(([k, v]) => safeKey(k) && typeof v === 'string'));
   }
   deck.cards.forEach(tidyCard);
@@ -606,7 +621,7 @@ export function deckFromJSON(text, name, level, confirmed = false) {
     id: cardKey(c.id) || hash(c.word + '|' + (str(c.definition) || Object.values(c.translations || {}).find(str) || '')), word: str(c.word), definition: str(c.definition) || undefined,
     translations: Object.fromEntries(Object.entries(c.translations && typeof c.translations === 'object' ? c.translations : {}).filter(([k, v]) => safeKey(k) && str(v))),
     examples: (Array.isArray(c.examples) ? c.examples : []).filter(str), theme: str(c.theme) || undefined, register: str(c.register) || undefined,
-    family: str(c.family) || undefined, ipa: str(c.ipa) || undefined, image: imgRef(c.image) || undefined, image2: imgRef(c.image2) || undefined, audio: safeUrl(c.audio) || undefined, extra: {},
+    family: str(c.family) || undefined, ipa: str(c.ipa) || undefined, image: imgRef(c.image) || undefined, image2: imgRef(c.image2) || undefined, audio: safeAudio(c.audio) || undefined, extra: {},
     sheet: SHEET.test(str(c.sheet)) ? c.sheet : undefined, sheet2: SHEET.test(str(c.sheet2)) ? c.sheet2 : undefined, pos: str(c.pos) || undefined, literal: c.literal === true || undefined, falseFriend: normFriends(c.falseFriend ?? c.falseFriends ?? c.fauxAmi ?? c.fauxAmis, confirmed), gender: str(c.gender) || str(c.genre) || undefined, doubt: str(c.doubt) || str(c.doute) || undefined,
     marks: Array.isArray(c.marks) ? c.marks.map(m => (Array.isArray(m) && m.length === 2 ? [+m[0], +m[1]] : null)) : undefined, situation: str(c.situation) || undefined, distractors: (Array.isArray(c.distractors) ? c.distractors : []).filter(str),
   })).filter(c => c.definition || Object.keys(c.translations).length);
