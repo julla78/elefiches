@@ -1909,7 +1909,7 @@ t('catégories : types de fiches, mots d’attente jamais exigés, auxiliaires',
   const text = lang => Object.values(buildPrompts({ lang, level: 'B1', topic: 'x', words: 'a\nb\nc' })).filter(x => typeof x === 'string').join('\n');
   assert.ok(/auxiliaire, modal, verbe prépositionnel, mot \+ préposition, expression, formule, proverbe/.test(text('en')) && /« prepositional verbs » et les « phrasal verbs »/.test(text('en')) && /même verbe/.test(text('en')) && /« someone »/.test(text('en')));
   for (const l of ['fr', 'es']) { assert.ok(/N'écris JAMAIS « modal »/.test(text(l)) && !/phrasal/.test(text(l)) && /auxiliaire, verbe pronominal, verbe prépositionnel, mot \+ préposition, expression, formule, proverbe/.test(text(l)), l); }
-  for (const l of ['fr', 'en', 'es']) { assert.ok(!/verbe à particule|verbe à préposition|expression idiomatique|« collocation »/.test(text(l)), 'anciennes catégories absentes du prompt : ' + l); assert.ok(/"literal":false/.test(text(l)) && /SENS LITTÉRAL/.test(text(l)) && /Un nom en plusieurs mots reste un « nom »/.test(text(l)) && /se range d'après sa nature/.test(text(l)), 'image littérale et règles de rangement : ' + l); }
+  for (const l of ['fr', 'en', 'es']) { assert.ok(!/verbe à particule|verbe à préposition|expression idiomatique|« collocation »/.test(text(l)), 'anciennes catégories absentes du prompt : ' + l); assert.ok(/"literal":false/.test(text(l)) && /UNE SEULE scène qui montre à la fois ce que disent les mots et ce que l'expression veut dire/.test(text(l)) && /laisse aussi DEVINER LE SENS/.test(text(l)) && /dans la situation où on le dit vraiment/.test(text(l)) && /Un nom en plusieurs mots reste un « nom »/.test(text(l)) && /se range d'après sa nature/.test(text(l)), 'image littérale et règles de rangement : ' + l); }
   for (const l of ['fr', 'en', 'es']) { assert.ok(!/retire-la/.test(text(l)) && /Ne retire et n'ajoute aucun mot/.test(text(l)) && !/semi-?modal/i.test(text(l)) && /N'abrège jamais/.test(text(l)) && /sans parenthèses, il fait partie de l'expression/.test(text(l)), l); }
   for (const l of ['fr', 'en', 'es']) assert.ok(STR[l].kindHelpNote);
   // « Adjectif ou nom + préposition » : jamais de question à choix ni d'associations, l'étudiant écrit.
@@ -1963,7 +1963,7 @@ t('catégories : types de fiches, mots d’attente jamais exigés, auxiliaires',
     assert.ok(txt.split('scène de position').length >= 4 && txt.includes(yes) && /MÊME personnage et le MÊME repère/.test(txt) && !/undefined/.test(txt), `mots de lieu : ${l} ${level}`);
     assert.ok(txt.split('Style de Pachynapse').length === 3 && /sans contour noir/.test(txt) && /N'imite le style d'aucune marque/.test(txt) && !/contours simples/.test(txt), `style des images, fichiers et planches : ${l} ${level}`);
     assert.equal(txt.includes('Deux cas font exception'), level === 'B1', `exceptions dites seulement quand toutes les fiches n'ont pas d'image : ${l} ${level}`);
-    assert.ok(!txt.includes('Seule exception :') && txt.split('il montre ce que disent les mots').length === 2 && /ne se reconnaît presque jamais sans légende/.test(txt) && !/demande ce dessin/.test(txt), `image littérale cohérente avec « le sens du mot lui-même » : ${l} ${level}`);
+    assert.ok(!txt.includes('Seule exception :') && txt.split('il montre dans une seule scène ce que disent les mots et ce que l\'expression veut dire').length === 2 && /Les mots seuls donnent un dessin étrange/.test(txt) && !/demande ce dessin/.test(txt), `image littérale cohérente avec « le sens du mot lui-même » : ${l} ${level}`);
     if (level === 'B1') assert.ok(txt.includes(no), `autres prépositions sans image : ${l}`);
   }
 });
@@ -2569,6 +2569,36 @@ t('C3 bis : dernier essai sans aide, trois questions au plus, mots manqués', ()
   }
   // Un nom raté puis réussi au rattrapage : pas de dernier essai (l'échelle des unités longues ne le concerne pas).
   const noun = play(d.cards[2], [false, true]); assert.ok(noun.seen.length <= 3 && noun.seen.every(x => !x.final && !x.aid));
+});
+
+// Petit lot du 3 décembre 2026 (après l'essai des proverbes sur téléphone) : la ponctuation de phrase n'est jamais comptée ;
+// les lettres à revoir d'un mot raté sont repérées pour être marquées dans la fiche du retour.
+import { check as checkP, letterMisses } from '../js/match.js';
+t('Ponctuation de phrase jamais comptée ; apostrophe, trait d’union et accents toujours exigés', () => {
+  const P = ["Petit à petit, l'oiseau fait son nid."], ok = v => checkP(v, P, 5, { lang: 'fr', kind: 'proverbe' });
+  for (const v of ["Petit à petit, l'oiseau fait son nid.", "Petit à petit l'oiseau fait son nid", "Petit à petit l’oiseau fait son nid !", "Petit à petit : l'oiseau fait son nid…", "« Petit à petit, l'oiseau fait son nid » ?", "Petit à petit , l'oiseau fait son nid ."])
+    assert.deepEqual(ok(v), { ok: true }, v);
+  assert.equal(ok("Petit à petit, l oiseau fait son nid").ok, false, 'l’apostrophe reste exigée');
+  assert.equal(ok("Petit a petit, l'oiseau fait son nid.").note, 'accent', 'un accent reste un écart');
+  assert.equal(ok("Petit à petit, l'oiseau fait son lit.").ok, false, 'un autre mot reste une erreur');
+  assert.deepEqual(checkP('peut être', ['peut-être'], 5, { lang: 'fr' }).ok, false, 'le trait d’union reste exigé');
+  assert.deepEqual(checkP('À tes souhaits', ['À tes souhaits !'], 5, { lang: 'fr' }), { ok: true });
+  assert.deepEqual(checkP('to put up with (someone)', ['to put up with (someone)'], 5, { lang: 'en' }), { ok: true }, 'les parenthèses ne sont pas touchées');
+  assert.deepEqual(checkP('.,;', P, 5, { lang: 'fr' }), { ok: false, empty: true }, 'rien que des signes : rien n’est écrit');
+  const t0 = Date.now(); checkP(',.'.repeat(100000), P, 5, { lang: 'fr' }); assert.ok(Date.now() - t0 < 1500, 'texte hostile : coût linéaire');
+  // Relecture de sécurité : une fiche faite seulement de ponctuation reste possible ; un signe isolé n'est pas un mot manqué ; coût borné.
+  assert.deepEqual(checkP('—', ['—'], 5, { lang: 'fr' }), { ok: true }); assert.deepEqual(checkP('« »', ['« »'], 5, { lang: 'fr' }), { ok: true });
+  assert.deepEqual(wordMisses('Qui vivra verra !', 'qui vivra mourra'), [false, false, true, false]); assert.deepEqual(wordMisses('Quoi de neuf ?', 'quoi de nouveau'), [false, false, true, false]);
+  assert.equal(wordMisses('Bonjour !', 'bonsoir'), null, 'un seul mot : rien à marquer'); assert.equal(wordMisses('Qui vivra verra !', 'zzz'), null);
+  const t1 = Date.now(); wordMisses('a' + '!'.repeat(100000) + 'a b', 'b c'); wordMisses('b c', 'a' + '!'.repeat(100000) + 'a b'); letterMisses('é'.repeat(1000000), 'e'.repeat(1000000)); assert.ok(Date.now() - t1 < 800, 'mots hostiles : coût borné');
+});
+t('Lettres à revoir d’un mot raté', () => {
+  const show = (e, w) => { const r = letterMisses(e, w); return r ? [...e].map((c, i) => (r[i] ? '[' + c + ']' : c)).join('') : null; };
+  assert.equal(show('une serveuse', 'une serveuze'), 'une serveu[s]e'); assert.equal(show('un café', 'cafe'), '[u][n] caf[é]');
+  assert.equal(show('la bibliothèque', 'la biblioteque'), 'la bibliot[h][è]que'); assert.equal(show("aujourd'hui", 'aujourdhui'), "aujourd[']hui");
+  assert.equal(show('peut-être', 'peut etre'), 'peut[-][ê]tre'); assert.equal(show('a deadline', 'A dedline.'), 'a de[a]dline');
+  for (const [e, w] of [['un bateau', 'une voiture'], ['un loyer', ''], ['Un loyer', 'un loyer'], ['un loyer', 'un loyer !'], ['', 'x'], ['chat', 'zzzz']]) assert.equal(letterMisses(e, w), null, e + ' / ' + w);
+  assert.equal(letterMisses('a'.repeat(500), 'a'.repeat(79) + 'b').length, 80, 'quatre-vingts caractères lus au plus');
 });
 
 await Promise.all(pending);

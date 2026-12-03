@@ -190,9 +190,17 @@ const seen = s => String(s ?? '').replace(UNSEEN, '');
 export const visible = s => seen(s).trim();
 
 const OPENING = /[¿¡]/g, HAS_OPENING = /[¿¡]/;
+// La ponctuation de phrase n'est jamais comptée (décision du 3 décembre 2026) : une virgule, un point ou des guillemets
+// ajoutés ou oubliés ne sont ni une erreur ni un second essai, dans les trois langues. On mesure les mots, pas la
+// ponctuation. L'apostrophe et le trait d'union restent exigés : ils font partie de l'orthographe du mot (« l'oiseau »,
+// « peut-être »). Les parenthèses ne sont pas touchées : elles portent le mot d'attente. Une classe d'un seul caractère :
+// le coût reste linéaire, même sur un texte hostile.
+const PUNCT = /[.,;:!?…«»"“”„‹›—–]/g;
+// Une fiche faite seulement de ces signes (« — ») garde sa forme : sinon rien ne pourrait plus y être écrit de juste.
+const unpunct = s => s.replace(PUNCT, ' ').replace(/\s+/g, ' ').trim() || s.trim();
 
 // Compare une réponse écrite aux formes acceptées.
-//   ok:true                 : la forme exacte (casse et ponctuation finale à part), ou le bon mot avec un autre article
+//   ok:true                 : la forme exacte (casse et ponctuation de phrase à part), ou le bon mot avec un autre article
 //                             qui lui convient ;
 //   ok:true, note 'article' : le bon mot, mais son article manque (art:'missing') ou ne lui convient pas (art:'wrong') ;
 //   ok:true, note 'open'    : il ne manque que le signe qui ouvre une question ou une exclamation en espagnol ;
@@ -203,9 +211,9 @@ const OPENING = /[¿¡]/g, HAS_OPENING = /[¿¡]/;
 // opt.lang : langue du paquet (règles d'article) ; opt.gender : genre connu de la fiche ; opt.kind : sa catégorie
 // grammaticale (seul un nom, ou une fiche de catégorie inconnue, a un article qui s'échange contre un autre).
 export function check(input, accepted, minNear = 5, { lang = '', gender = '', kind = '' } = {}) {
-  const typed = clean(seen(input)).replace(OPENING, '').trim(), a = typed.toLowerCase();
+  const typed = unpunct(clean(seen(input)).replace(OPENING, '')), a = typed.toLowerCase();
   if (!a) return { ok: false, empty: true };
-  const strip = v => norm(seen(v)).replace(OPENING, '').trim(), acc = accepted.map(strip);
+  const strip = v => unpunct(norm(seen(v)).replace(OPENING, '')), acc = accepted.map(strip);
   // Le rappel du signe d'ouverture (« ¿ », « ¡ ») ne vaut que si la forme reconnue en porte un dans la fiche.
   const signless = new Set(accepted.filter(v => !HAS_OPENING.test(String(v))).map(strip)), bare1 = !HAS_OPENING.test(String(input));
   const fine = (forms, note) => (note ? { ok: true, note } : bare1 && forms.every(v => !signless.has(v)) ? { ok: true, note: 'open' } : { ok: true });
@@ -445,19 +453,44 @@ export const spoken = word => [...new Map(word.replace(/\s*\([^)]*\)/g, '').repl
 // Nom de fichier sûr pour un lien : minuscules, sans accent, chiffres et tirets (« Week-end à Londres » → « week-end-a-londres »).
 export const slug = text => noAcc(String(text).toLowerCase()).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
+// Mot raté : quelles lettres de la bonne réponse manquent dans ce que l'étudiant a écrit (« montrer où est la faute »,
+// décision du 3 décembre 2026) ? Renvoie un tableau de booléens, un par caractère attendu (vrai = à revoir), ou null quand
+// il n'y a rien d'utile à montrer : réponse vide, tout juste, ou trop peu de lettres communes (moins de la moitié des lettres
+// attendues, ou moins de trois cinquièmes des lettres écrites : l'étudiant a écrit un autre mot, tout marquer n'apprendrait rien). La casse, les espaces et la ponctuation de phrase ne sont jamais
+// marqués ; un accent l'est (« e » écrit pour « é »), comme l'apostrophe et le trait d'union. Les lettres sont comparées
+// dans l'ordre (plus longue suite commune). Quatre-vingts caractères lus au plus de chaque côté : coût borné.
+export function letterMisses(expected, typed) {
+  const prep = x => [...String(x || '').slice(0, 400).normalize('NFC').replace(/[’`´]/g, "'")].slice(0, 80);      // coupé avant tout travail
+  const E = prep(expected), T = prep(typed).map(c => c.toLowerCase()).filter(c => /[\p{L}\p{N}'-]/u.test(c));
+  const K = E.map(c => (/[\p{L}\p{N}'-]/u.test(c) ? c.toLowerCase() : ''));      // '' : espace ou ponctuation, jamais marqué
+  const due = K.filter(Boolean).length;
+  if (!due || !T.length) return null;
+  const L = Array.from({ length: E.length + 1 }, () => new Array(T.length + 1).fill(0));
+  for (let i = E.length - 1; i >= 0; i--) for (let j = T.length - 1; j >= 0; j--) L[i][j] = K[i] && K[i] === T[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const miss = K.map(k => !!k);
+  for (let i = 0, j = 0; i < E.length && j < T.length;) { if (!K[i]) i++; else if (K[i] === T[j]) { miss[i] = false; i++; j++; } else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++; }
+  const n = miss.filter(Boolean).length;
+  const found = due - n;      // « un bateau » pour « une voiture » : quelques lettres communes ne font pas le même mot
+  return n === 0 || found * 2 < due || found * 5 < T.length * 3 ? null : miss;
+}
+
 // Unité longue ratée (expression, proverbe) : quels mots de la bonne réponse manquent dans ce que l'étudiant a écrit ?
 // Renvoie un tableau de booléens, un par mot attendu (vrai = manqué), ou null quand il n'y a rien d'utile à montrer : réponse
 // vide, tout juste, ou rien de juste (tout marquer n'apprendrait rien). Les mots sont comparés sans casse ni ponctuation de
 // bord, dans l'ordre (plus longue suite commune) : un mot juste mais déplacé compte comme manqué à sa place.
 export function wordMisses(expected, typed) {
-  const key = w => String(w).toLowerCase().replace(/[’`´]/g, "'").replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
-  const split = x => String(x || '').trim().split(/\s+/).filter(Boolean).slice(0, 60);
+  // Bords d'un mot retirés par une boucle, sur un texte déjà coupé : une expression régulière « ^…+|…+$ » coûtait un temps
+  // quadratique sur un mot du type « a!!!…!!!a » (relecture de sécurité du 3 décembre 2026).
+  const LN = /[\p{L}\p{N}]/u;
+  const key = w => { const c = [...String(w).toLowerCase().replace(/[’`´]/g, "'")]; let a = 0, b = c.length; while (a < b && !LN.test(c[a])) a++; while (b > a && !LN.test(c[b - 1])) b--; return c.slice(a, b).join(''); };
+  const split = x => String(x || '').slice(0, 600).trim().split(/\s+/).filter(Boolean).slice(0, 60);
   const E = split(expected), T = split(typed).map(key).filter(Boolean), K = E.map(key);
-  if (E.length < 2 || !T.length) return null;
+  const due = K.filter(Boolean).length;      // un signe de ponctuation isolé (« verra ! ») n'est pas un mot : jamais marqué, jamais compté
+  if (due < 2 || !T.length) return null;
   const L = Array.from({ length: E.length + 1 }, () => new Array(T.length + 1).fill(0));
   for (let i = E.length - 1; i >= 0; i--) for (let j = T.length - 1; j >= 0; j--) L[i][j] = K[i] && K[i] === T[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
-  const miss = E.map(() => true);
-  for (let i = 0, j = 0; i < E.length && j < T.length;) { if (K[i] && K[i] === T[j]) { miss[i] = false; i++; j++; } else if (L[i + 1][j] > L[i][j + 1]) i++; else j++; }      // à égalité, on avance dans la réponse écrite : le mot attendu garde sa première chance
+  const miss = K.map(k => !!k);
+  for (let i = 0, j = 0; i < E.length && j < T.length;) { if (!K[i]) i++; else if (K[i] === T[j]) { miss[i] = false; i++; j++; } else if (L[i + 1][j] > L[i][j + 1]) i++; else j++; }      // à égalité, on avance dans la réponse écrite : le mot attendu garde sa première chance
   const n = miss.filter(Boolean).length;
-  return n === 0 || n === E.length ? null : miss;
+  return n === 0 || n === due ? null : miss;
 }

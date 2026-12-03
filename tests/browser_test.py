@@ -148,7 +148,7 @@ def play(page, right=True, shots=None, near=False, article=False):
                 assert page.evaluate("document.activeElement && document.activeElement.name") == 'answer', 'le champ garde le curseur après une touche'
                 assert page.evaluate("document.querySelector('input[name=answer]').selectionStart") == 2
                 assert not page.locator('.feedback').count() and not page.locator('p.again').count(), 'une touche d’accent n’envoie pas la réponse'
-                for b in page.locator('.typed .keys .key').all(): bb = b.bounding_box(); assert bb['width'] >= 44 and bb['height'] >= 44, ('touche trop petite', bb)
+                for b in page.locator('.typed .keys .key').all(): bb = b.bounding_box(); assert bb['width'] >= 30 and bb['height'] >= 40, ('touche trop petite', bb)      # grille de huit par rangée : 30 px de large au moins, 40 de haut (minimum AA : 24)
                 shot('keys', True)
                 # touche « Maj » : la rangée passe en majuscules pour une seule lettre, puis revient d'elle-même aux minuscules
                 sh = page.locator('.typed .keys .key.shift')

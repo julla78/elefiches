@@ -133,6 +133,23 @@ with sync_playwright() as p:
         assert flat(page.inner_text('.card.feedback h3')) == "Oui, avec l'aide."
         last = page.evaluate(f"(() => {{ const s = {S}.session, c = s.deck.cards.find(c => c.word === {W!r}), q = s.queue, i = q[q.length - 1]; return i && i.id === c.id ? {{ final: i.final === true, tries: i.tries, aid: !!(i.initials || i.opening) }} : null; }})()")
         assert last == {'final': True, 'tries': 2, 'aid': False}, last
+        # Ce dernier essai, raté : « On le reprend demain. », seulement quand la séance suit un plan (le mot est alors dû avant
+        # la fin du lendemain) ; réussi : « Comment c'était ? » n'est pas posé, sa réponse ne changerait pas la note du jour.
+        FINAL = f"(() => {{ const st = window.__elefiches.step; st.item = {{ id: st.card.id, kind: 'quiz', retry: true, tries: 2, final: true, gate: true }}; return true; }})()"
+        todo = lambda: [flat(x) for x in page.locator('.card.feedback .verdict .todo').all_inner_texts()]
+        got = page.evaluate(FORCE, [W, 'type', 3, None]); assert not got['aided'] and got['hint'] == '', got
+        page.evaluate(FINAL); answer('Qui ne dit rien'); assert page.evaluate(f"{S}.feedback.ok") is False
+        assert todo() == ['Regarde bien cette fiche.'], todo()      # paquet sans plan : aucune promesse sur demain
+        assert retry() == {'tries': 2, 'initials': False, 'opening': True}, 'un dernier essai raté n’ajoute aucune question'
+        page.evaluate(FORCE, [W, 'type', 3, None]); page.evaluate(FINAL); page.evaluate(f"{S}.session.planned = true")
+        answer('Qui ne dit rien'); assert todo() == ['Regarde bien cette fiche.', 'On le reprend demain.'], todo()
+        page.locator('.card.feedback').scroll_into_view_if_needed(); page.screenshot(path=f'{out}/c3-12-dernier-essai-rate-{tag}.png')
+        page.evaluate(f"{S}.session.planned = false")
+        page.evaluate(FORCE, [W, 'type', 3, None]); page.evaluate(FINAL); answer("Qui ne tente rien n'a rien.")
+        fb = page.evaluate(f"({{ ok: {S}.feedback.ok, ask: !!{S}.feedback.ask }})"); assert fb == {'ok': True, 'ask': False}, fb
+        assert flat(page.inner_text('.card.feedback h3')) in ('Oui !', 'Bien vu !', "C'est ça !"), page.inner_text('.card.feedback h3')
+        assert page.locator('.card.feedback .askline').count() == 0 and page.locator('.card.feedback [data-action=next]').count() == 1
+        page.locator('.card.feedback').scroll_into_view_if_needed(); page.screenshot(path=f'{out}/c3-13-dernier-essai-reussi-{tag}.png')
         got = page.evaluate(FORCE, ['Tomber dans les pommes', 'type', 3, {'gate': True, 'opening': True}]); assert got['hint'] == 'tomber dans l… p…', got
         # Un nom ne reçoit jamais cette aide : l'échelle est décidée par la catégorie.
         assert page.evaluate("import('./js/session.js').then(m => [m.aidFor('nom', 1), m.aidFor('nom', 2), m.aidFor('proverbe', 1), m.aidFor('expression', 2)])") == [None, None, 'initials', 'opening']

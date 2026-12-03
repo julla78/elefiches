@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { deckFromCSV, deckFromJSON, deckFromAnki, mergeDecks, audit, REGISTERS, safeKey, deckToJSON, looksJSON, levelIn, prepare, serialize, hash, demoDeck, MODELS, safeUrl, safeAudio, DEMO_IMAGES, DEMO_IMAGES2, LEVELS, PLAN_DAYS, adviseDays, normFriends, friendReady, FRIEND_MAX, friendLang, deckLangs } from './deck.js';
 import { summary, boxOf, dueInDays, isNew, isDue, stageOf, HERD_BOX, shiftProgress, nextDueIn } from './scheduler.js';
 import { Session, Challenge, Tour, Placement, meaning, gloss, pickNew, judge, roomFor, buildActivity, ANCHOR_BOX, SELF, kindOf, suggestKind, genderOf, needsGender, GENDERED_LANGS, cleanFirst, formsOf, faceOf } from './session.js';
-import { clozeParts, norm, noAcc, noArt, diffParts, remark, spoken, slug, wordMisses } from './match.js';
+import { clozeParts, norm, noAcc, noArt, diffParts, remark, spoken, slug, wordMisses, letterMisses } from './match.js';
 import { KINDS, kindsFor, alsoOf, withAlso, dualOf, kindExample, kindVariant, canBeLiteral, choosable } from './kinds.js';
 import { unzip, typeOf } from './zip.js';
 import { buildPrompts, GRIDS, gridOf } from './prompts.js';
@@ -1867,10 +1867,12 @@ function activityView(step, lang) {
       <div class="row"><button class="primary" data-action="check-order" ${picked.length === a.chunks.length ? '' : 'disabled'}>${t('validate')}</button>${skip}</div>`}`;
   } else {
     // Réponse courte écrite : un mot ou une expression. L'aide dépend du niveau du paquet ; la forme exacte est exigée partout (voir judge).
+    // La ligne « Aide » est AU-DESSUS du champ : sur un téléphone, le clavier cache ce qui est sous le champ actif, jamais ce qui
+    // est au-dessus (simulation du 3 décembre 2026 : sous les touches d'accents, elle était cachée sur un grand et un petit écran).
     const typed = `<form class="typed" data-submit="typed">
+      ${a.hint && !fb ? `<p class="helpline" id="helpline"><span class="tag">${t('hintLabel')}</span> <span>${a.aid ? `<span class="vh">${t(a.aid === 'opening' ? 'aidOpening' : 'aidInitials', String(a.hint).trim().split(/\s+/).length)} </span>` : ''}<span class="letters" lang="${lang}">${esc(a.hint)}</span></span></p>` : ''}
       <label>${t('answerLabel')} <input name="answer" maxlength="200" lang="${lang}" ${a.type === 'number' ? 'inputmode="numeric"' : ''} autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" ${a.hint && !fb ? 'aria-describedby="helpline" ' : ''}${fb ? `disabled value="${esc(fb.typed ?? '')}"` : `autofocus value="${esc(L.value || '')}"`}></label>
       ${fb || a.type === 'number' ? '' : keyRow(S.session.deck, lang)}
-      ${a.hint && !fb ? `<p class="helpline" id="helpline"><span class="tag">${t('hintLabel')}</span> <span>${a.aid ? `<span class="vh">${t(a.aid === 'opening' ? 'aidOpening' : 'aidInitials', String(a.hint).trim().split(/\s+/).length)} </span>` : ''}<span class="letters" lang="${lang}">${esc(a.hint)}</span></span></p>` : ''}
       ${L.again && !fb ? `<p class="again" role="status">${againText(L)}</p>` : ''}
       ${fb ? '' : `<div class="row"><button class="primary">${t('validate')}</button>${skip}</div>`}</form>`;
     if (a.type === 'cloze-type') body = `<p class="question">${t(canBeLiteral(a.kind) ? 'qClozeLong' : 'qClozeType')}</p>${sentence(a.cloze, lang, !!fb)}${hint}${typed}`;
@@ -1937,7 +1939,7 @@ function feedbackView(step, lang) {
   const note = ['article', 'form', 'variant', 'open'].includes(fb.note) ? t({ article: 'noteArticle', form: 'noteForm', variant: 'noteVariant', open: 'noteOpen' }[fb.note], fb.shown) : '';
   // Réponse écrite à une lettre ou à un accent près, manquée au second essai : on montre l'endroit de l'écart dans la bonne orthographe.
   let sp = null;
-  if (typeof a.answer === 'string' && fb.typed && fb.near) { const d = diffParts(a.answer.toLowerCase(), fb.typed.trim().toLowerCase()), i = d[0].length, j = i + d[1].length; sp = [a.answer.slice(0, i), a.answer.slice(i, j), a.answer.slice(j)]; }
+  if (typeof a.answer === 'string' && fb.typed && fb.near && a.answer.length === a.answer.toLowerCase().length) { const d = diffParts(a.answer.toLowerCase(), fb.typed.trim().toLowerCase()), i = d[0].length, j = i + d[1].length; sp = [a.answer.slice(0, i), a.answer.slice(i, j), a.answer.slice(j)]; }
   const ex = a.type === 'order' ? '' : a.type === 'speak' ? a.model : fbExamples(card, a, fb, 1)[0] || '';
   const move = fb.retry || plc ? '' : fb.boxAfter > fb.boxBefore ? t('boxUp', fb.boxAfter) : fb.boxAfter < fb.boxBefore ? t('boxDown', fb.boxAfter) : '';
   const when = s.challenge || plc || fb.ask ? '' : fb.ok && !fb.retry ? t('nextIn', Math.max(1, fb.days)) : '';
@@ -1953,13 +1955,24 @@ function feedbackView(step, lang) {
   // même nombre de mots : sinon rien n'est marqué, plutôt que de marquer au mauvais endroit.
   const cardWords = String(card.word).trim().split(/\s+/);
   const misses = !fb.ok && !sp && fb.typed && typeof a.answer === 'string' && canBeLiteral(kindOf(card)) ? wordMisses(a.answer, fb.typed) : null;
-  const recapWord = misses && misses.length === cardWords.length ? cardWords.map((w, i) => (misses[i] ? `<mark>${esc(w)}</mark>` : esc(w))).join(' ') : esc(card.word);
+  // Tout autre mot raté : les lettres à revoir sont marquées de la même façon (« montrer où est la faute », décision du
+  // 3 décembre 2026), seulement quand la bonne réponse se retrouve telle quelle dans le mot de la fiche (le mot entier, ou
+  // l'une de ses deux formes) : une forme conjuguée de la phrase ne se marque pas dans l'infinitif.
+  const letters = () => {
+    if (fb.ok || sp || misses || !fb.typed || typeof a.answer !== 'string') return '';
+    const W = String(card.word).normalize('NFC'), ans = a.answer.normalize('NFC'), at = W.toLowerCase().indexOf(ans.toLowerCase()), end = at + ans.length, edge = c => !c || !/[\p{L}\p{N}]/u.test(c);      // même forme (NFC) que letterMisses : les marques tombent sur les bonnes lettres
+    if (at < 0 || W.length !== W.toLowerCase().length || !edge(W[at - 1]) || !edge(W[end])) return '';
+    const m = letterMisses(W.slice(at, end), fb.typed); if (!m) return '';
+    let out = '', open = false; [...W.slice(at, end)].forEach((c, i) => { if (!!m[i] !== open) { out += open ? '</mark>' : '<mark>'; open = !open; } out += esc(c); });
+    return esc(W.slice(0, at)) + out + (open ? '</mark>' : '') + esc(W.slice(end));
+  };
+  const recapWord = misses && misses.length === cardWords.length ? cardWords.map((w, i) => (misses[i] ? `<mark>${esc(w)}</mark>` : esc(w))).join(' ') : letters() || esc(card.word);
   if (!fb.ok && !plc) {
     const flat = x => String(x).replace(/[’`´]/g, "'");
     const exs = fbExamples(card, a, fb, ['A1', 'A2'].includes(s.deck.level) ? 1 : 2);      // une seule phrase en A1 et A2 (moins à lire), deux ensuite
     const complete = !!meaning(card, help) && exs.length > 0;
     return `<div class="card feedback soft miss" role="status" aria-live="polite">
-    <div class="verdict"><h3>${title}</h3>${complete ? `<p class="todo">${t('studyAgain')}</p>` : ''}
+    <div class="verdict"><h3>${title}</h3>${complete ? `<p class="todo">${t('studyAgain')}</p>` : ''}${step.item?.final && s.planned ? `<p class="todo">${t('finalMiss')}</p>` : ''}
       ${explain ? `<p class="explain">${esc(explain)}</p>` : ''}${note ? `<p class="explain">${esc(note)}</p>` : ''}
       ${sp && !same ? `<p class="spelling" lang="${lang}">${marked}</p>` : ''}</div>
     <div class="fiche">
@@ -2007,6 +2020,9 @@ function fbExamples(card, a, fb, n) {
 // Dans un défi ou un aperçu, rien n'est enregistré : la question n'est pas posée.
 function ask(result, extra = {}) {
   if (S.session.challenge || S.session.placement) { cheer(commit(result, extra)); return render(); }      // défi, aperçu, preuve du « déjà su » : rien à déclarer
+  // Dernier essai sans aide d'une unité longue : la note du jour est fixée depuis la première réponse, la déclaration n'y
+  // changerait rien. Une question dont la réponse est ignorée n'est pas posée (décision du 3 décembre 2026).
+  if (S.step.item?.final) { cheer(commit(result, extra)); return render(); }
   const box = boxOf(S.session.progress[S.step.card.id]);
   S.feedback = { ...result, ...extra, ask: true, retry: true, boxBefore: box, boxAfter: box, days: 0, n: S.session.served };
   sfx('pop'); autoSpeak(); render();

@@ -97,9 +97,9 @@ details.ffnote > p { margin: 6px 0 0; }
 .intro .literal { margin: -.35rem 0 .5rem; justify-self: center; text-align: center; color: var(--muted); font-size: 1rem; font-weight: 700; }
 .word { font-size: 2rem; line-height: 1.2; }
 .ipa { color: var(--muted); }
-.def { font-size: 1.1rem; } .def.big { font-size: 1.35rem; font-weight: 600; }
+.def { font-size: 1.1rem; } .def.big { font-size: 1.35rem; font-weight: 600; line-height: 1.3; }      /* grand texte court : 1,3 ; le texte courant garde 1,5 */
 .example { font-style: italic; border-left: 4px solid var(--line); padding-left: 12px; }
-.sentence { font-size: 1.35rem; font-weight: 600; line-height: 1.7; }
+.sentence { font-size: 1.35rem; font-weight: 600; line-height: 1.5; }
 .gap { display: inline-block; border-bottom: 4px solid var(--accent); border-radius: 2px; margin: 0 4px; line-height: 1; }
 mark { background: var(--good-soft); color: inherit; border-radius: 6px; padding: 1px 6px; }
 .hint { font-size: .95rem; color: var(--muted); }
@@ -277,12 +277,14 @@ p { max-width: 68ch; }
 .chunk.lifted { opacity: .3; }
 .chunk.ghost { position: fixed; z-index: 20; margin: -24px 0 0 -30px; pointer-events: none; box-shadow: 0 8px 20px rgba(0, 0, 0, .25); }
 /* Touches des lettres accentuées, sous le champ de réponse. Cibles de 44 px au moins. */
-.keys { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.key { min-width: 44px; min-height: 44px; padding: 4px 10px; background: var(--brand-soft); color: var(--ink); border: 1.5px solid var(--brand); border-radius: 12px; font-size: 1.2rem; font-weight: 700; line-height: 1; touch-action: manipulation; }
+/* Touches d'accents : une grille, huit par rangée sur un téléphone (deux rangées en français au lieu de trois). Chaque touche
+   prend la largeur disponible (30 px au moins) sur 40 px de haut : au-dessus du minimum AA de 24 px (WCAG 2.2, 2.5.8) ; le niveau
+   AAA (44 px, 2.5.5) n'est plus atteint, choix du 3 décembre 2026 pour que « Valider » remonte sur un petit écran. */
+.keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(30px, 1fr)); gap: 6px; margin-top: 8px; }
+.key { min-width: 0; min-height: 40px; padding: 2px 0; background: var(--brand-soft); color: var(--ink); border: 1.5px solid var(--brand); border-radius: 12px; font-size: 1.2rem; font-weight: 700; line-height: 1; touch-action: manipulation; }
 .key:hover { background: var(--card); }
 .key:active { background: var(--brand); color: var(--brand-ink); }
 .key.shift[aria-pressed="true"] { background: var(--brand); color: var(--brand-ink); }
-.key.shift { margin-right: 6px; }
 .mysentence + .keys { margin-bottom: 12px; }
 .again { color: var(--soft-ink); background: var(--soft); border-radius: 12px; padding: 8px 12px; }
 .spelling { font-size: 1.5rem; font-weight: 700; }
@@ -320,7 +322,7 @@ details.card.more h2 { margin-top: 18px; font-size: 1.15rem; }
 .import .sethint, .card > .sethint, details.more .sethint, .promptbox .sethint { padding: 0; }
 
 /* ---------- Version 8 : réponses courtes écrites, difficulté ressentie, paquet reçu ---------- */
-.helpline { color: var(--muted); margin-top: 10px; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: .45em; align-items: baseline; }
+.helpline { color: var(--muted); margin: 0 0 8px; line-height: 1.3; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: .45em; align-items: baseline; }
 .helpline .tag { font-weight: 700; }
 .letters { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 1.15rem; color: var(--ink); white-space: pre-wrap; }
 .typed input { font-size: 1.2rem; min-height: 52px; width: 100%; }
@@ -700,7 +702,7 @@ section.card > .trunk { margin-top: 14px; }
    ligne se remplit à son pied, puis il reprend sa couleur. Sans animation si l'appareil demande moins de mouvement. */
 .feedback.miss { gap: 14px; }
 .feedback.miss .verdict { display: grid; gap: 8px; }
-.feedback.miss .recap { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 1.25rem; }
+.feedback.miss .recap { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 1.25rem; line-height: 1.3; }
 .feedback.miss .recap .recapimg { margin-right: 0; }
 .feedback.miss .recap.spelling { font-size: 1.5rem; }
 .feedback.miss .recap mark { background: var(--good-soft); color: inherit; border-bottom: 3px solid var(--good); padding: 0 2px; border-radius: 4px; }      /* mot manqué d'une unité longue : même signe que la lettre à revoir */
@@ -741,11 +743,11 @@ p, li { text-wrap: pretty; }
 /* Retour après une erreur : la fiche complète à réétudier. Le sens est le texte le plus lisible après le mot ; les exemples suivent. */
 .feedback.miss .todo { font-weight: 600; }
 .feedback.miss .fiche { display: grid; gap: 10px; }
-.feedback.miss .fichedef { font-size: 1.2rem; font-weight: 600; line-height: 1.4; }
+.feedback.miss .fichedef { font-size: 1.2rem; font-weight: 600; line-height: 1.3; }
 .feedback.miss .example { border-left-color: var(--field); }
 /* Dans une question, le sens écrit passe avant l'image : texte plus grand et plus gras, image plus petite (une image qui domine
    détourne l'attention du texte : Boers, Warren, He et Deconinck 2017, résumé lu). */
-.hintdef { font-size: 1.15rem; font-weight: 600; line-height: 1.4; }
+.hintdef { font-size: 1.15rem; font-weight: 600; line-height: 1.3; }
 .hintimg { width: 56px; height: 56px; }
 
 /* Lot « Accueil et plan » : un chevron, sans aucun mot, dit que le troupeau et la piste d'empreintes s'ouvrent. */
