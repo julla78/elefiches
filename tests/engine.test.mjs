@@ -2522,10 +2522,10 @@ t('unités longues : proverbe toujours écrit, aide graduée (initiales, puis pr
   for (const l of ['fr', 'en', 'es']) {
     const text = Object.values(buildPrompts({ lang: l, level: 'B1', topic: 'x', count: 20 })).filter(v => typeof v === 'string').join('\n');
     assert.ok(/l'étudiant l'écrit en entier, donc ses phrases d'exemple le montrent dans une situation/.test(text) && /Une fiche "expression", "proverbe" ou "mot \+ préposition" n'a pas de mots pièges/.test(text), 'prompt ' + l);
-    for (const k of ['literalTag', 'qTypeExpr', 'qTypeProverb', 'qClozeLong', 'aidInitials', 'aidOpening']) assert.ok(STR_FU[l][k], l + ' ' + k);
+    for (const k of ['qTypeExpr', 'qTypeProverb', 'qClozeLong', 'aidInitials', 'aidOpening']) assert.ok(STR_FU[l][k], l + ' ' + k);
     assert.ok(/pour une expression ou un proverbe, elle n'en reprend aucun mot plein/.test(text), 'définition ' + l); assert.equal(STR_FU[l].rulesText[7][1].split('\n').length, 5, l + ' : une ligne de plus dans « Les erreurs »');
   }
-  assert.equal(STR_FU.fr.literalTag.replace(/[  ]/g, ' '), 'Mot à mot');
+  for (const l of ['fr', 'en', 'es']) assert.equal(STR_FU[l].literalTag, undefined, l + ' : plus de légende sous l’image d’une expression (décision du 3 décembre 2026)');
 });
 
 // Lot « C3 bis » (3 décembre 2026) : dernier essai sans aide après une réussite avec les initiales, trois questions au plus
@@ -2599,6 +2599,36 @@ t('Lettres à revoir d’un mot raté', () => {
   assert.equal(show('peut-être', 'peut etre'), 'peut[-][ê]tre'); assert.equal(show('a deadline', 'A dedline.'), 'a de[a]dline');
   for (const [e, w] of [['un bateau', 'une voiture'], ['un loyer', ''], ['Un loyer', 'un loyer'], ['un loyer', 'un loyer !'], ['', 'x'], ['chat', 'zzzz']]) assert.equal(letterMisses(e, w), null, e + ' / ' + w);
   assert.equal(letterMisses('a'.repeat(500), 'a'.repeat(79) + 'b').length, 80, 'quatre-vingts caractères lus au plus');
+});
+t('Question « Quel mot correspond ? » : aucune proposition ne se repère à sa casse', () => {
+  const pack = { name: 'Casse (B1)', lang: 'fr', level: 'B1', cards: [
+    { word: 'Un serveur / une serveuse', definition: 'Personne qui apporte les plats.', pos: 'nom', gender: 'mf', examples: ['Le [serveur] arrive.', 'La [serveuse] arrive.'] },
+    { word: 'Un bateau', definition: "Véhicule qui avance sur l'eau.", pos: 'nom', gender: 'm', examples: ['Le [bateau] part à midi.'] },
+    { word: 'Un loyer', definition: 'Somme payée chaque mois pour un logement.', pos: 'nom', gender: 'm', examples: ['Mon [loyer] augmente.'] },
+    { word: 'Un boulot', definition: 'Travail, entre amis.', pos: 'nom', gender: 'm', examples: ['Mon [boulot] commence tôt.'] },
+    { word: 'a waiter / a waitress', definition: 'Personne qui sert, en anglais.', pos: 'nom', gender: 'mf', examples: ['x'] }] };
+  const d = deckFromJSON(JSON.stringify(pack)), srv = d.cards[0], seen = new Set();
+  for (let turn = 0; turn < 4; turn++) for (let i = 0; i < 30; i++) {
+    const a = buildActivity(d, srv, 2, Math.random, { force: 'qcm-rev', turn }); assert.equal(a.type, 'qcm-rev');
+    const all = a.options.map(o => (typeof o === 'string' ? o : o.text)); seen.add(a.answer);
+    assert.ok(all.includes(a.answer), 'la bonne réponse est parmi les propositions');
+    for (const o of all.filter(o => !/waiter|waitress/.test(o))) assert.ok(/^\p{Lu}/u.test(o), 'majuscule comme sur la fiche : ' + all.join(' | '));
+  }
+  assert.deepEqual([...seen].sort(), ['Un serveur', 'Une serveuse'], 'les deux formes sont demandées, chacune avec la majuscule de la fiche');
+  const en = buildActivity(d, d.cards[4], 2, Math.random, { force: 'qcm-rev', turn: 1 }); assert.ok(['a waiter', 'a waitress'].includes(en.answer), 'une fiche écrite en minuscules le reste');
+});
+t('Contrôle du paquet : la préposition d’un verbe ne compte pas comme « le mot défini »', () => {
+  const mk = cards => audit(deckFromJSON(JSON.stringify({ name: 'Définitions (B1)', lang: 'fr', level: 'B1', cards }))).find(a => a.key === 'auDefHasWord')?.cards.map(c => c.word) || [];
+  const ex = ['Une [phrase].'];
+  assert.deepEqual(mk([
+    { word: "Penser à quelqu'un", definition: "Avoir une personne à l'esprit.", pos: 'verbe prépositionnel', examples: ex },
+    { word: 'Se souvenir de quelque chose', definition: 'Garder le nom de quelque chose en mémoire.', pos: 'verbe pronominal', examples: ex },
+    { word: 'Fier de quelque chose', definition: "Content de ce qu'on a fait.", pos: 'mot + préposition', examples: ex },
+    { word: 'Un loyer', definition: 'Somme payée chaque mois.', pos: 'nom', gender: 'm', examples: ex }]), [], 'ni « à » ni « de » ne signalent une fiche');
+  assert.deepEqual(mk([
+    { word: "Penser à quelqu'un", definition: 'Penser souvent à une personne.', pos: 'verbe prépositionnel', examples: ex },
+    { word: "S'occuper de quelqu'un", definition: "Occuper son temps à aider une personne.", pos: 'verbe pronominal', examples: ex },
+    { word: 'Un loyer', definition: 'Le loyer est une somme.', pos: 'nom', gender: 'm', examples: ex }]).sort(), ["Penser à quelqu'un", "S'occuper de quelqu'un", 'Un loyer'], 'le mot lui-même reste signalé');
 });
 
 await Promise.all(pending);

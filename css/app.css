@@ -93,8 +93,6 @@ details.ffnote > p { margin: 6px 0 0; }
 @media (prefers-color-scheme: dark) { .study { background: linear-gradient(hsl(var(--th) 30% 22%), var(--card) 150px); } }
 .kicker, .question { color: var(--muted); font-weight: 700; font-size: .95rem; }
 .kicker { color: var(--accent); text-transform: uppercase; letter-spacing: .06em; font-size: .8rem; }
-/* Légende d'une image du sens littéral (expression imagée, proverbe) : sous l'image, dans son axe. */
-.intro .literal { margin: -.35rem 0 .5rem; justify-self: center; text-align: center; color: var(--muted); font-size: 1rem; font-weight: 700; }
 .word { font-size: 2rem; line-height: 1.2; }
 .ipa { color: var(--muted); }
 .def { font-size: 1.1rem; } .def.big { font-size: 1.35rem; font-weight: 600; line-height: 1.3; }      /* grand texte court : 1,3 ; le texte courant garde 1,5 */

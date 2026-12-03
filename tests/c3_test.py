@@ -1,7 +1,7 @@
 # Parcours du sous-lot C3 (« unités longues ») :
 #   python3 tests/c3_test.py <url de index.html> <dossier de captures>
 #   1. Un proverbe ou un dicton s'écrit toujours : aucune question à choix à l'écran, à aucune boîte.
-#   2. Image du sens littéral (expression imagée, proverbe) : montrée à la découverte avec sa légende « Mot à mot », cachée
+#   2. Image du sens littéral (expression imagée, proverbe) : montrée à la découverte, sans légende (décision du 3 décembre 2026), cachée
 #      dans toute question tant que l'étudiant n'a pas répondu, de retour dans la fiche du retour. Une image ordinaire, elle,
 #      reste visible dans la question.
 #   3. Aide graduée après un échec : les initiales au premier rattrapage, les premiers mots au second ; une réussite aidée
@@ -77,13 +77,10 @@ with sync_playwright() as p:
 
         # ---- 2. Image du sens littéral.
         page.evaluate(INTRO, ['Tomber dans les pommes']); page.wait_for_selector('.card.study.intro img.illus')
-        assert flat(page.inner_text('.intro .literal')) == 'Mot à mot', page.inner_text('.intro .literal')
-        assert page.get_attribute('.intro .literal', 'aria-hidden') == 'true'
-        box_i = page.locator('.intro img.illus').bounding_box(); box_l = page.locator('.intro .literal').bounding_box()
-        assert box_l['y'] >= box_i['y'] + box_i['height'] - 1, 'la légende est sous l’image'
-        assert abs((box_l['x'] + box_l['width'] / 2) - (box_i['x'] + box_i['width'] / 2)) <= 2, ('la légende est dans l’axe de l’image', box_i, box_l, page.evaluate("getComputedStyle(document.querySelector('.card.study.intro')).display + ' ' + getComputedStyle(document.querySelector('.intro img.illus')).justifySelf + ' ' + document.querySelector('.card.study.intro').getBoundingClientRect().width"))
+        assert page.locator('.intro .literal').count() == 0, 'plus de légende sous l’image : le dessin montre les mots et le sens (décision du 3 décembre 2026)'
+        assert 'Mot à mot' not in flat(page.inner_text('.card.study.intro'))
         page.screenshot(path=f'{out}/c3-2-decouverte-litterale-{tag}.png')
-        page.evaluate(INTRO, ['Un bateau']); page.wait_for_selector('.card.study.intro img.illus'); assert page.locator('.intro .literal').count() == 0, 'une image ordinaire : pas de légende'
+        page.evaluate(INTRO, ['Un bateau']); page.wait_for_selector('.card.study.intro img.illus'); assert page.locator('.intro .literal').count() == 0
         # Dans une question, quelle qu'en soit la forme : aucune image pour la fiche à image littérale.
         for force, box in (('type', 3), ('cloze-type', 3), ('order', 4), ('type', 5)):
             got = page.evaluate(FORCE, ['Tomber dans les pommes', force, box, None])

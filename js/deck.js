@@ -540,7 +540,10 @@ export function audit(deck) {
   add('auNoCloze', deck.cards.filter(c => c.examples.length && !c.clozes.length));
   // « Modal » dans un paquet de français ou d'espagnol, « verbe pronominal » dans un paquet d'anglais : à reclasser.
   add('auKindLang', deck.cards.filter(c => !kindAllowed(kindOf(c), deck.lang)));
-  add('auDefHasWord', deck.cards.filter(c => c.definition && c.key.length >= 4 && noAcc(norm(c.definition)).split(/[^\p{L}\p{N}]+/u).includes(c.key.split(' ').pop())));
+  // Pour un verbe ou un mot suivi de sa préposition (« penser à quelqu'un », « se souvenir de quelque chose », « fier de quelque chose »),
+  // le mot cherché est le mot lui-même, jamais la préposition qui le suit : « à » ou « de » sont dans presque toutes les définitions.
+  const headOf = c => { const w = c.key.split(' '); if (!takesHolder(kindOf(c))) return w.pop(); const h = (w.find(x => !/^(?:to|se|me|te)$/.test(x)) || '').replace(/^[sm]'/, ''); return h.length >= 4 ? h : ''; };
+  add('auDefHasWord', deck.cards.filter(c => c.definition && c.key.length >= 4 && headOf(c) && noAcc(norm(c.definition)).split(/[^\p{L}\p{N}]+/u).includes(headOf(c))));
   // « A rabbit eats carrots in the garden. » : sujet en a/an suivi d'un présent simple. Naturel pour une définition
   // (« A nurse helps sick people. »), pas pour une scène : ces phrases sont à relire par l'enseignant.
   if (deck.lang === 'en') {

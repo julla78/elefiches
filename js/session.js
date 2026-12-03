@@ -470,7 +470,10 @@ export function buildActivity(deck, card, box, rnd = Math.random, { force = null
   const asWritten = v => (kindOf(card, deck.lang) === 'proverbe' && /^\p{Lu}/u.test(visible(card.word).trim()) ? v.charAt(0).toUpperCase() + v.slice(1) : v);
   // Une seule forme par question pour une fiche qui en a deux ; elle alterne d'une révision à l'autre.
   const forms = formsOf(card, deck.lang), fi = forms.length ? (hashInt(card.id) + box + turn) % forms.length : 0, form = forms[fi] || null;
-  const one = d => { const f = d.id === card.id ? forms : formsOf(d, deck.lang); return f.length ? f[Math.min(fi, f.length - 1)].text : d.bare; };
+  // Une proposition s'écrit comme sa fiche : la seconde forme (« une serveuse ») prend la majuscule de « Un serveur / une serveuse »,
+  // sinon elle se repérerait à sa minuscule parmi « Un bateau » et « Un loyer » (règle : rien ne s'élimine par la casse).
+  const cased = (d, v) => (/^\p{Lu}/u.test(visible(d.word).trim()) ? v.charAt(0).toUpperCase() + v.slice(1) : v);
+  const one = d => { const f = d.id === card.id ? forms : formsOf(d, deck.lang); return f.length ? cased(d, f[Math.min(fi, f.length - 1)].text) : d.bare; };
   const asked = form ? { both: variants(card.word, holds), ask: form.gender, say: form.text } : {};
   // Genre connu de la forme demandée (pour juger l'article quand celui de la fiche ne le montre pas : « l'addition »),
   // et consigne : là où l'article est exigé, la question le dit (« Écris le mot avec son article »).

@@ -1782,7 +1782,7 @@ function introView(card, lang, ex = 0) {
   const shown = card.examples[Number.isInteger(ex) ? ex : 0] ?? card.examples[0];      // la première phrase, sauf fuite vers un mot attendu (session.js)
   return `<div class="card study intro" style="--th:${hue(card.theme)}">
     <p class="kicker">${t('newCard')}</p>
-    ${duo(card, lang)}${literal(card) ? `<p class="literal" aria-hidden="true">${t('literalTag')}</p>` : ''}
+    ${duo(card, lang)}
     <h2 class="word" lang="${lang}">${esc(card.word)} ${listenBtn(card)}</h2>
     ${card.ipa ? `<p class="ipa">${esc(card.ipa)}</p>` : ''}
     ${chips(card)}
