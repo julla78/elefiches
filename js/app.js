@@ -1562,7 +1562,7 @@ function raceView() {
       <div class="racetime" role="timer" aria-label="${t('raceTime')}"><span style="width:${(100 * left).toFixed(1)}%"></span></div><span class="racescore" aria-label="${t('raceScore', r.score)}">${r.score}</span></div>
     <div class="track" aria-hidden="true"><span class="finish">${GRASS}</span><span class="hare" style="left:${(12 + 76 * (1 - left)).toFixed(1)}%">${mouse(34)}</span><span class="runner" style="left:${pos.toFixed(1)}%">${mascot(40, 'joy', 3)}</span></div>
     <div class="card study racecard" style="--th:${hue(card.theme)}"><p class="question">${t('raceQ')} <span class="meta">${t('raceGoal', r.goal)}</span></p>
-      ${card.image ? `<img class="illus small" src="${esc(card.image)}" alt="">` : ''}<p class="def big" lang="${card.definition ? lang : ''}">${esc(gloss(card, r.deck.help) || meaning(card, r.deck.help))}</p>
+      ${card.image && !literal(card) ? `<img class="illus small" src="${esc(card.image)}" alt="">` : ''}<p class="def big" lang="${card.definition ? lang : ''}">${esc(gloss(card, r.deck.help) || meaning(card, r.deck.help))}</p>
       <div class="options">${a.options.map((o, i) => {
         const cls = r.flash ? (o === a.answer ? 'right' : o === r.flash ? 'wrong' : '') : '';
         return `<button class="option ${cls}" data-action="race-pick" data-i="${i}" ${r.flash ? 'disabled' : ''} lang="${lang}"><kbd>${i + 1}</kbd> ${esc(o)}</button>`;
@@ -1655,6 +1655,11 @@ const chips = c => `<div class="chips">${c.theme ? `<span class="chip theme">${e
 // Image par forme : l'image de la forme que la question montre ou demande (a.nth) ; à défaut, la première.
 const face = (c, a) => faceOf(c, a?.nth);
 const illus = (c, a) => (face(c, a) ? `<img class="illus" src="${esc(face(c, a))}" alt="">` : '');
+// Image du sens littéral d'une expression ou d'un proverbe (case cochée par l'enseignant) : elle montre ce que disent les
+// mots, pas ce que l'expression veut dire. Elle aide à comprendre et à retenir le sens, mais elle montrerait aussi des mots
+// de la réponse (les pommes de « tomber dans les pommes ») : visible à la découverte et dans le retour, jamais dans une
+// question tant que l'étudiant n'a pas répondu (décision du 28 novembre 2026).
+const literal = c => !!c && c.literal === true && !!c.image && canBeLiteral(kindOf(c));
 // À la découverte d'un nom à deux formes, les deux images, dans l'ordre des deux formes.
 const duo = (c, lang) => (c.image && faceOf(c, 1) !== c.image && formsOf(c, lang).length === 2 ? `<div class="twoforms"><img class="illus" src="${esc(c.image)}" alt=""><img class="illus" src="${esc(faceOf(c, 1))}" alt=""></div>` : illus(c));
 // Faux ami et mots à ne pas confondre : la note de la fiche, à la découverte et dans le retour après une erreur, jamais
@@ -1770,7 +1775,7 @@ function introView(card, lang, ex = 0) {
   const shown = card.examples[Number.isInteger(ex) ? ex : 0] ?? card.examples[0];      // la première phrase, sauf fuite vers un mot attendu (session.js)
   return `<div class="card study intro" style="--th:${hue(card.theme)}">
     <p class="kicker">${t('newCard')}</p>
-    ${duo(card, lang)}
+    ${duo(card, lang)}${literal(card) ? `<p class="literal">${t('literalTag')}</p>` : ''}
     <h2 class="word" lang="${lang}">${esc(card.word)} ${listenBtn(card)}</h2>
     ${card.ipa ? `<p class="ipa">${esc(card.ipa)}</p>` : ''}
     ${chips(card)}
@@ -1802,7 +1807,9 @@ function activityView(step, lang) {
   const gate = () => `<div class="gate"><p>${t('gateWord')}</p>
     <div class="row"><button class="primary" data-action="reveal" autofocus>${t('reveal')}</button>${skip}</div></div>`;
   const choice = () => (a.gated && !S.gate && !fb ? gate() : options());
-  const hint = `<div class="hint"><span class="tag">${t('hint')}</span>${face(card, a) ? `<img class="hintimg" src="${esc(face(card, a))}" alt="">` : ''}${sense(card, lang, 'hintdef')}</div>`;
+  // veil : image littérale, cachée tant que la réponse n'est pas donnée (qIllus, qPic : les images d'une question).
+  const veil = literal(card) && !fb, qIllus = () => (veil ? '' : illus(card, a)), qPic = () => (veil ? '' : pic(card, a));
+  const hint = `<div class="hint"><span class="tag">${t('hint')}</span>${face(card, a) && !veil ? `<img class="hintimg" src="${esc(face(card, a))}" alt="">` : ''}${sense(card, lang, 'hintdef')}</div>`;
   let body;
   if (a.type === 'qcm') body = `<p class="question">${t('qMeaning')}</p><h2 class="word" lang="${lang}">${esc(card.bare)} ${listenBtn(card)}</h2>${options()}`;
   else if (a.type === 'listen') body = `<p class="question">${t('qListen')}</p>${ear}${fb ? `<h2 class="word" lang="${lang}">${esc(card.bare)}</h2>` : ''}${options()}${quiet}`;
@@ -1810,7 +1817,7 @@ function activityView(step, lang) {
     // Oral : l'étudiant dit la phrase entière, qu'il a sous les yeux ; il écoute ensuite le modèle, compare avec sa voix,
     // puis répète en même temps que la voix (shadowing). Tout porte sur la même phrase, du début au retour.
     const can = !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder) && !L.noMic, phrase = `<p class="saythis">${boldIn(a.model, a.cloze, lang)}</p>`;
-    body = !L.phase && !fb ? `<p class="question">${t('qSpeak')}</p>${pic(card, a)}${phrase}
+    body = !L.phase && !fb ? `<p class="question">${t('qSpeak')}</p>${qPic()}${phrase}
         <div class="stack">${L.recording ? `<button class="primary rec on" data-action="rec-stop">${ICON.stop} ${t('recStop')}</button>` : `${can ? `<button class="primary rec" data-action="rec-start">${ICON.mic} ${t('recStart')}</button>` : ''}<button class="${can ? 'secondary' : 'primary'}" data-action="reveal-self">${t('saidIt')}</button>`}</div>
         ${L.recording ? `<p class="again" role="status">${t('recOn')}</p>` : `<p class="sethint oral">${t(can ? 'recHint' : 'noRecHint')}</p>`}${quiet}`
       : `<p class="question">${t('qSpeakCheck')}</p>${pic(card, a)}${phrase}
@@ -1822,12 +1829,12 @@ function activityView(step, lang) {
         ${fb ? '' : selfRow}`;
   } else if (a.type === 'recall') {
     // Rappel de tête : dernier recours quand la fiche ne peut être ni choisie parmi des mots de sa catégorie, ni écrite.
-    body = !L.phase && !fb ? `<p class="question">${t('qRecall')}</p>${illus(card, a)}${sense(card, lang, 'def big')}
+    body = !L.phase && !fb ? `<p class="question">${t('qRecall')}</p>${qIllus()}${sense(card, lang, 'def big')}
         <div class="row"><button class="primary" data-action="reveal-self">${t('seeAnswer')}</button>${skip}</div>`
       : `<p class="question">${t('qRecallCheck')}</p>${pic(card, a)}<h2 class="word" lang="${lang}">${esc(card.bare)} ${listenBtn(card)}</h2>${sense(card, lang)}${fb ? '' : selfRow}`;
   } else if (a.type === 'sentence') {
     // Phrase libre : l'étudiant compose sa phrase, puis la compare aux phrases modèles et se juge lui-même.
-    body = !L.phase && !fb ? `<p class="question">${t('qSentence')}</p>${pic(card, a)}<h2 class="word" lang="${lang}">${esc(card.bare)} ${listenBtn(card)}</h2>${sense(card, lang)}
+    body = !L.phase && !fb ? `<p class="question">${t('qSentence')}</p>${qPic()}<h2 class="word" lang="${lang}">${esc(card.bare)} ${listenBtn(card)}</h2>${sense(card, lang)}
         <label class="mysentence">${t('mySentence')}<textarea name="mine" rows="2" lang="${lang}" autocomplete="off" autocapitalize="sentences" spellcheck="false" data-keep="mine">${esc(L.mine || '')}</textarea></label>
         ${keyRow(S.session.deck, lang)}
         <div class="row"><button class="primary" data-action="reveal-self">${t('seeModel')}</button>${skip}</div>`
@@ -1835,9 +1842,9 @@ function activityView(step, lang) {
         <ul class="models">${a.models.map((m, i) => `<li><button type="button" class="icon small" data-action="say-model" data-i="${i}" aria-label="${t('listen')}">${ICON.sound}</button> ${boldIn(m, a.modelClozes?.[i], lang)}</li>`).join('')}</ul>
         ${fb ? '' : selfRow}`;
   }
-  else if (a.type === 'qcm-rev') body = `<p class="question">${t('qWord')}</p>${illus(card, a)}${sense(card, lang, 'def big')}${choice()}`;
+  else if (a.type === 'qcm-rev') body = `<p class="question">${t('qWord')}</p>${qIllus()}${sense(card, lang, 'def big')}${choice()}`;
   else if (a.type === 'cloze-choice') body = `<p class="question">${t('qCloze')}</p>${sentence(a.cloze, lang, !!fb)}${hint}${choice()}`;
-  else if (a.type === 'situation') body = `<p class="question">${t('qSituation')}</p>${pic(card, a)}<p class="situation">${esc(a.situation)}</p>${options()}`;
+  else if (a.type === 'situation') body = `<p class="question">${t('qSituation')}</p>${qPic()}<p class="situation">${esc(a.situation)}</p>${options()}`;
   else if (a.type === 'order') {
     const picked = L.picked || [], lock = L.lock || 0, by = k => a.chunks.find(c => c.k === k);
     // Dans la phrase en construction, le premier morceau reçoit sa majuscule et la ponctuation s'ajoute toute seule :
@@ -1845,7 +1852,7 @@ function activityView(step, lang) {
     const up = x => x.charAt(0).toUpperCase() + x.slice(1);
     const chip = (c, fixed, first) => `<button type="button" class="chunk${fixed ? ' locked' : ''}" data-action="chunk" data-k="${c.k}" lang="${lang}" ${fb || fixed ? 'disabled' : ''}>${esc(first ? up(c.text) : c.text)}</button>`;
     const punct = x => (x ? `<span class="punct" lang="${lang}">${esc(x)}</span>` : '');
-    body = `<p class="question">${t('qOrder')}</p>${pic(card, a)}
+    body = `<p class="question">${t('qOrder')}</p>${qPic()}
       <div class="line" data-zone="line" role="group" aria-label="${t('yourSentence')}">${fb ? `<span lang="${lang}">${esc(a.answer)}</span>` : picked.length ? punct(a.lead) + picked.map((k, i) => chip(by(k), i < lock, i === 0)).join('') + punct(a.tail) : `<span class="placeholder">${t('tapWords')}</span>`}</div>
       ${fb ? '' : `<div class="bank" data-zone="bank">${a.chunks.filter(c => !picked.includes(c.k)).map(c => chip(c)).join('')}</div>
       ${L.again ? `<p class="again" role="status">${t('orderAgain')}</p>` : ''}
@@ -1858,10 +1865,10 @@ function activityView(step, lang) {
       ${a.hint && !fb ? `<p class="helpline"><span class="tag">${t('hintLabel')}</span> <span class="letters" lang="${lang}">${esc(a.hint)}</span></p>` : ''}
       ${L.again && !fb ? `<p class="again" role="status">${againText(L)}</p>` : ''}
       ${fb ? '' : `<div class="row"><button class="primary">${t('validate')}</button>${skip}</div>`}</form>`;
-    if (a.type === 'cloze-type') body = `<p class="question">${t('qClozeType')}</p>${sentence(a.cloze, lang, !!fb)}${hint}${typed}`;
+    if (a.type === 'cloze-type') body = `<p class="question">${t(canBeLiteral(a.kind) ? 'qClozeLong' : 'qClozeType')}</p>${sentence(a.cloze, lang, !!fb)}${hint}${typed}`;
     else if (a.type === 'listen-type') body = `<p class="question">${t('qListenType')}</p>${ear}${typed}${quiet}`;
-    else if (a.type === 'situation-type') body = `<p class="question">${t('qSitType')}</p>${pic(card, a)}<p class="situation">${esc(a.situation)}</p>${sentence(a.cloze, lang, !!fb)}${typed}`;
-    else if (a.type === 'type') body = `<p class="question">${a.ask === 'm' || a.ask === 'f' ? t(a.art ? 'qTypeArtAsk' : 'qTypeAsk', `<b class="formword">${t('ask_' + a.ask)}</b>`) : t(a.art ? 'qTypeArt' : 'qType')}</p>${illus(card, a)}${sense(card, lang, 'def big')}${typed}`;
+    else if (a.type === 'situation-type') body = `<p class="question">${t('qSitType')}</p>${qPic()}<p class="situation">${esc(a.situation)}</p>${sentence(a.cloze, lang, !!fb)}${typed}`;
+    else if (a.type === 'type') body = `<p class="question">${a.ask === 'm' || a.ask === 'f' ? t(a.art ? 'qTypeArtAsk' : 'qTypeAsk', `<b class="formword">${t('ask_' + a.ask)}</b>`) : t(a.art ? 'qTypeArt' : a.kind === 'proverbe' ? 'qTypeProverb' : a.kind === 'expression' ? 'qTypeExpr' : 'qType')}</p>${qIllus()}${sense(card, lang, 'def big')}${typed}`;
     else body = `<p class="question">${t('qNumber')}</p><h2 class="word" lang="${lang}">${esc(card.bare)} ${listenBtn(card)}</h2>${typed}`;
   }
   return `<div class="card study" style="--th:${hue(card.theme)}">${body}</div>${fb ? feedbackView(step, lang) : ''}`;
@@ -1884,7 +1891,7 @@ function bankView(step, lang) {
   // Premier essai sans indice : il faut lire la phrase. Si une phrase est manquée, son indice de sens (image, traduction)
   // apparaît et l'étudiant réessaie une fois : un mot manquant contestable ne coûte donc jamais la réponse.
   const kept = L.kept || [];
-  const cue = it => { const c = S.session.deck.byId[it.id]; return `<span class="cue" lang="">${c.image ? `<img src="${esc(c.image)}" alt="">` : ''}${esc(gloss(c, S.session.deck.help) || meaning(c, S.session.deck.help))}</span>`; };
+  const cue = it => { const c = S.session.deck.byId[it.id]; return `<span class="cue" lang="">${c.image && !literal(c) ? `<img src="${esc(c.image)}" alt="">` : ''}${esc(gloss(c, S.session.deck.help) || meaning(c, S.session.deck.help))}</span>`; };
   const rows = a.items.map((it, i) => `<li>${fb ? `<button type="button" class="icon small" data-action="say-line" data-i="${i}" aria-label="${t('listen')}">${ICON.sound}</button> ` : ''}${clozeParts(it.cloze).map(p => (!p.blank ? esc(p.text)
     : fb ? `<mark>${esc(p.text)}</mark> <span class="mark">${(L.missed || []).includes(it.id) ? '✗' : '✓'}</span>`
       : `<button type="button" class="slot${i === cur ? ' cur' : ''}" data-action="bank-gap" data-i="${i}" aria-label="${t('gapN', i + 1)}" ${kept.includes(i) ? 'disabled' : ''}>${fill[i] === null ? '&nbsp;'.repeat(9) : esc(a.bank[fill[i]])}</button>`)).join('')}${fb || (L.cue || []).includes(i) ? cue(it) : ''}</li>`).join('');
@@ -2077,7 +2084,7 @@ function submitTyped(value) {
   if (!L.again && S.stepAt && !S.session.challenge && !S.session.placement && a.type !== 'number') addWrite(S.measure, Date.now() - S.stepAt);
   if (r.retry) { S.local = { again: true, accent: r.accent, slip: r.slip, cap: r.cap, article: r.article, form: r.form, value }; sfx('steps'); return render(); }
   const extra = { typed: value, shown: a.cloze ? a.answer : S.step.card.word };
-  // a.aided : l'aide a donné les initiales (premier rattrapage d'une expression) ; la réussite compte comme aidée.
+  // a.aided : l'aide graduée a donné les initiales ou les premiers mots (rattrapage d'une expression ou d'un proverbe) ; la réussite compte comme aidée.
   if (r.ok && (!L.again || formOnly) && !a.aided) return ask({ ok: true, note: r.note }, extra);
   cheer(commit({ ok: !!r.ok, note: r.note, near: r.near }, { ...extra, assisted: (!!L.again && !formOnly) || (!!r.ok && !!a.aided) })); render();
 }

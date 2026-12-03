@@ -1832,7 +1832,7 @@ t('catégories : types de fiches, mots d’attente jamais exigés, auxiliaires',
   assert.equal(sp(STR.fr.pos_expression), 'collocations / idioms / expressions'); assert.equal(sp(STR.en.pos_expression), 'collocations / idioms / expressions'); assert.equal(sp(STR.fr.pos_formule), 'phrase toute faite');
   assert.equal(sp(STR.fr.posGroup_verb), 'Verbes et auxiliaires'); assert.equal(sp(STR.fr.fImgLiteral), 'Cette image montre le sens littéral'); assert.equal(sp(STR.es.pos_formule), 'fórmula rutinaria');
   // « Adjectif ou nom + préposition » : deux natures réunies, donc aucune question à choix.
-  assert.ok(K.choosable('nom') && K.choosable('verbe prépositionnel') && K.choosable('proverbe') && K.choosable('formule') && !K.choosable('autre') && !K.choosable('mot + préposition') && !K.choosable('expression'));
+  assert.ok(K.choosable('nom') && K.choosable('verbe prépositionnel') && !K.choosable('proverbe') && K.choosable('formule') && !K.choosable('autre') && !K.choosable('mot + préposition') && !K.choosable('expression'));
   assert.equal(K.kindsFor('fr').length, 3); assert.ok(K.kindAllowed('nom', 'de') && !K.kindAllowed('modal', 'de') && !K.kindAllowed('modal', ''));
   for (const l of ['fr', 'en', 'es']) {
     for (const k of K.KINDS) assert.ok(STR[l]['pos_' + k], `nom de « ${k} » en ${l}`);
@@ -2014,8 +2014,9 @@ t('forme demandée : dite dans la consigne, trois langues', async () => {
 });
 
 // Décision du 29 novembre 2026 : après un échec à l'écrit sur une expression de plusieurs mots, le PREMIER rattrapage donne
-// l'initiale de chaque mot (donc le nombre de mots) ; le second reste sans aide ; la réussite avec initiales est aidée.
-t('expressions : initiales au premier rattrapage seulement, réussite comptée comme aidée', () => {
+// l'initiale de chaque mot (donc le nombre de mots) ; la réussite avec initiales est aidée. Depuis le 3 décembre 2026 (C3),
+// le second rattrapage donne les premiers mots (voir le groupe « unités longues »).
+t('expressions : initiales au premier rattrapage, premiers mots au second, réussite comptée comme aidée', () => {
   assert.equal(hintOf('tomber dans les pommes', 'initials'), 't… d… l… p…'); assert.equal(hintOf('¡Que aproveche!', 'initials'), '¡Q… a…'); assert.equal(hintOf('l’addition', 'initials'), 'l…');
   const mk = (word, pos, ex) => ({ word, pos, definition: 'Definition of ' + word + '.', examples: ex });
   let played = 0;
@@ -2026,7 +2027,7 @@ t('expressions : initiales au premier rattrapage seulement, réussite comptée c
     const gap = buildActivity(d, d.cards[2], 3, () => 0.5, { force: 'cloze-type', gate: true, initials: true }); assert.equal(gap.type, 'cloze-type'); assert.equal(gap.hint, 't… a… b…', 'dans une phrase à trous, les initiales de ce qui manque'); assert.equal(gap.aided, true);
     for (const force of ['type', 'cloze-type']) {
       const a = buildActivity(d, cake, 3, () => 0.5, { force, gate: true, initials: true });
-      assert.ok(a.type === force || a.type === 'type', 'une question écrite (un trou de plus de trois mots repasse au mot entier)'); assert.equal(a.hint, hintOf(a.accepted[0], 'initials'), level + ' : initiales'); assert.equal(a.hint.split(' ').length, a.accepted[0].split(' ').length, 'autant d’initiales que de mots'); assert.ok(!/_/.test(a.hint), 'aucune longueur'); assert.equal(a.aided, true);
+      assert.ok(a.type === force || a.type === 'type', 'une question écrite (phrase à trous ou mot entier)'); assert.equal(a.hint, hintOf(a.accepted[0], 'initials'), level + ' : initiales'); assert.equal(a.hint.split(' ').length, a.accepted[0].split(' ').length, 'autant d’initiales que de mots'); assert.ok(!/_/.test(a.hint), 'aucune longueur'); assert.equal(a.aided, true);
       const plain = buildActivity(d, cake, 3, () => 0.5, { force, gate: true });
       assert.equal(plain.hint.toLowerCase(), hintOf(plain.accepted[0], SPEC[level].hint).toLowerCase(), level + ' : sans la consigne, l’aide du niveau'); assert.equal(plain.aided, undefined);
     }
@@ -2047,7 +2048,7 @@ t('expressions : initiales au premier rattrapage seulement, réussite comptée c
       let step; while ((step = s.next(T0))) { if (step.card?.id === cake.id && step.item.retry) break; if (!step.intro && !step.activity.multi) s.answer(step, true, T0, {}); }
       assert.equal(step.activity.aided, true); assert.equal(step.activity.hint, hintOf(step.activity.accepted[0], 'initials'));
       s.answer(step, false, T0, {});
-      const second = s.queue.find(i => i.id === cake.id && i.retry); assert.equal(second.tries, 2); assert.equal(second.initials, undefined, level + ' : second rattrapage sans initiales');
+      const second = s.queue.find(i => i.id === cake.id && i.retry); assert.equal(second.tries, 2); assert.equal(second.initials, undefined, level + ' : second rattrapage sans initiales'); assert.equal(second.opening, true, level + ' : second rattrapage avec les premiers mots');
     }
     assert.ok(typed, level + ' : une question écrite existe pour une expression');
     const P2 = {}; for (const c of d.cards) P2[c.id] = P[c.id];
@@ -2070,7 +2071,7 @@ t('catégories : exemple du nom, ligne d’exemple, pas de mots pièges pour une
   const d = prepare({ name: 'p (B1)', lang: 'en', level: 'B1', cards: [mk('Heavy rain', 'collocation'), mk('Afraid of something', 'adjective + preposition'), mk('A boat', 'noun'), mk('A train', 'noun', { distractors: ['a plane', 'a bike', 'a bus'] }), mk('Whatever', '')] });
   const tip = audit(d).find(x => x.key === 'auNoTraps');
   assert.deepEqual(tip ? tip.cards.map(c => c.word) : [], ['A boat', 'Whatever'], 'le conseil « sans mots pièges » ne vise ni une expression ni un mot + préposition');
-  for (const l of ['fr', 'en', 'es']) { const pr = buildPrompts({ lang: l, level: 'B1', topic: 'x', count: 20 }), text = Object.values(pr).filter(v => typeof v === 'string').join('\n'); assert.ok(/pour une fiche "expression" ou "mot \+ préposition", écris une liste vide \(\[\]\)/.test(text) && /Elles ne concernent pas les fiches "expression" et "mot \+ préposition"/.test(text) && /n'a pas de mots pièges : n'en ajoute pas/.test(text), 'prompt ' + l); }
+  for (const l of ['fr', 'en', 'es']) { const pr = buildPrompts({ lang: l, level: 'B1', topic: 'x', count: 20 }), text = Object.values(pr).filter(v => typeof v === 'string').join('\n'); assert.ok(/pour une fiche "expression", "proverbe" ou "mot \+ préposition", écris une liste vide \(\[\]\)/.test(text) && /Elles ne concernent pas les fiches "expression", "proverbe" et "mot \+ préposition"/.test(text) && /n'a pas de mots pièges : n'en ajoute pas/.test(text), 'prompt ' + l); }
 });
 
 // Lot « Fuites entre fiches » (règle du 29 novembre 2026) : une question ne donne jamais la réponse d'une autre.
@@ -2459,6 +2460,64 @@ t('Prompt : « Langues de mes étudiants » borne les notes entre langues ; un t
   assert.ok(line && line.includes('"name":"Dire \\"bonjour\\" \\\\ au revoir (A2)"'), line && line.slice(0, 90));
   for (const l of ['fr', 'en', 'es']) for (const k of ['dropHint', 'importedHome', 'importedLost', 'badSound', 'bLangs', 'bLangsPh', 'bLangsHint']) assert.ok(STR_FU[l][k], `${l} ${k}`);
   assert.equal(STR_FU.fr.importedHome.replace(/[\u00a0\u202f]/g, ' '), 'Paquet importé !');      // l'espace devant « ! » est insécable (js/typo.js)
+});
+
+// Sous-lot C3 (3 décembre 2026) : les unités longues. Un proverbe s'écrit toujours ; aide graduée après un échec (initiales,
+// puis premiers mots) pour les expressions et les proverbes, réussite comptée comme aidée ; une expression ou un proverbe
+// s'écrit en entier dans sa phrase, quelle que soit sa longueur. Groupe synchrone et léger (voir « Piège des tests »).
+import { aidFor } from '../js/session.js';
+import { longUnit, choosable as choosableC3 } from '../js/kinds.js';
+t('unités longues : proverbe toujours écrit, aide graduée (initiales, puis premiers mots), trou long', () => {
+  assert.equal(hintOf('tomber dans les pommes', 'opening'), 'tomber dans l… p…'); assert.equal(hintOf('Mieux vaut tard que jamais.', 'opening'), 'Mieux vaut t… q… j…');
+  assert.equal(hintOf('heavy rain', 'opening'), 'heavy r…'); assert.equal(hintOf('poser une question', 'opening'), 'poser u… q…'); assert.equal(hintOf('A quien madruga, Dios le ayuda.', 'opening'), 'A quien madruga, D… l… a…');
+  assert.equal(hintOf('bonjour', 'opening'), 'b…', 'jamais le dernier mot en entier'); assert.equal(hintOf('', 'opening'), '');
+  for (const k of ['expression', 'proverbe']) { assert.ok(longUnit(k)); assert.equal(aidFor(k, 1), 'initials'); assert.equal(aidFor(k, 2), 'opening'); assert.equal(aidFor(k, 3), null); assert.equal(aidFor(k, 0), null); assert.ok(!choosableC3(k)); }
+  for (const k of ['nom', 'verbe', 'formule', 'verbe prépositionnel', 'mot + préposition', 'autre', undefined, 'constructor']) { assert.ok(!longUnit(k)); assert.equal(aidFor(k, 1), null); assert.equal(aidFor(k, 2), null); }
+  const mk = (word, pos, ex) => ({ word, pos, definition: 'Sens de ' + word, examples: ex });
+  const d = prepare({ name: 'Proverbes (B1)', lang: 'fr', level: 'B1', cards: [
+    mk('Mieux vaut tard que jamais.', 'proverbe', ['Tu arrives enfin ! [Mieux vaut tard que jamais].', 'Il a fini hier : [mieux vaut tard que jamais].']),
+    mk('Qui ne tente rien n’a rien.', 'proverbe ou dicton', ['[Qui ne tente rien n’a rien].']),
+    mk('Petit à petit, l’oiseau fait son nid.', 'dicton', ['Continue : [petit à petit, l’oiseau fait son nid].']),
+    mk('L’habit ne fait pas le moine.', 'proverbe', ['Méfie-toi : [l’habit ne fait pas le moine].']),
+    mk('Un bateau', 'nom', ['Je vois [un bateau].']), mk('Un train', 'nom', ['Je prends [un train].']), mk('Un avion', 'nom', ['Je vois [un avion].'])] });
+  const late = d.cards[0], alone = d.cards[1];
+  for (const c of d.cards.slice(0, 4)) assert.equal(kindOf(c, 'fr'), 'proverbe');
+  // Aucune question à choix pour un proverbe, à aucune boîte, même avec quatre proverbes dans le paquet.
+  for (let box = 1; box <= 5; box++) for (const c of d.cards.slice(0, 4)) { const a = buildActivity(d, c, box, () => 0.5, { vary: true, turn: box }); assert.ok(!a.options && !a.gated, `boîte ${box} : pas de choix pour « ${c.word} » (${a.type})`); }
+  // Le proverbe s'écrit en entier dans sa phrase (cinq mots) ; si la phrase n'est que le proverbe, on l'écrit d'après son sens.
+  const gap = buildActivity(d, late, 3, () => 0.5, { force: 'cloze-type' }); assert.equal(gap.type, 'cloze-type'); assert.equal(gap.accepted[0].toLowerCase(), 'mieux vaut tard que jamais'); assert.equal(gap.aided, undefined);
+  const whole = buildActivity(d, alone, 3, () => 0.5, { force: 'cloze-type' }); assert.equal(whole.type, 'type', 'un trou qui prend toute la phrase : question « écris le mot »'); assert.ok(whole.accepted.length > 0);
+  // Un nom garde la limite de trois mots dans un trou.
+  const dn = prepare({ name: 'n (B1)', lang: 'fr', level: 'B1', cards: [mk('Une salle de bains très claire', 'nom', ['Je vois [une salle de bains très claire] ici.']), mk('Un bateau', 'nom', ['Je vois [un bateau].']), mk('Un train', 'nom', ['Je prends [un train].'])] });
+  assert.notEqual(buildActivity(dn, dn.cards[0], 3, () => 0.5, { force: 'cloze-type' }).type, 'cloze-type', 'un nom de cinq mots : pas de trou');
+  // Les deux marches de l'aide, et la réussite aidée.
+  const a1 = buildActivity(d, late, 3, () => 0.5, { force: 'cloze-type', gate: true, initials: true }); assert.equal(a1.hint.toLowerCase(), 'm… v… t… q… j…'); assert.equal(a1.aided, true);
+  const a2 = buildActivity(d, late, 3, () => 0.5, { force: 'cloze-type', gate: true, opening: true }); assert.equal(a2.hint.toLowerCase(), 'mieux vaut t… q… j…'); assert.equal(a2.aided, true);
+  const t2 = buildActivity(d, alone, 3, () => 0.5, { force: 'type', gate: true, opening: true }); assert.equal(t2.hint, 'Qui ne tente r… n… r…', 'un proverbe garde sa majuscule dans l’aide'); assert.ok(/…$/.test(t2.hint), 'le dernier mot reste à retrouver'); assert.equal(t2.aided, true);
+  assert.equal(buildActivity(d, alone, 3, () => 0.5, { force: 'type', gate: true, initials: true }).hint, 'Q… n… t… r… n… r…');
+  // En séance : premier essai sans cette aide, puis initiales, puis premiers mots, puis plus de rattrapage.
+  const P = {}; for (const c of d.cards) P[c.id] = review(review(review(undefined, 'good', T0 - 40 * 86400000), 'good', T0 - 30 * 86400000), 'again', T0 - 20 * 86400000);
+  const s = new Session(d, P, { now: T0, rnd: () => 0.5 }); let step, typed = null;
+  for (let i = 0; i < 200 && (step = s.next(T0)); i++) { if (!step.intro && step.card?.id === late.id && step.activity.accepted && !step.item.retry) { typed = step; break; } if (!step.intro && !step.activity.multi) s.answer(step, true, T0, {}); }
+  assert.ok(typed, 'une question écrite existe pour un proverbe'); assert.equal(typed.activity.aided, undefined, 'premier essai : pas d’aide graduée'); assert.ok(!typed.activity.options);
+  s.answer(typed, false, T0, {});
+  const first = s.queue.find(i => i.id === late.id && i.retry); assert.equal(first.tries, 1); assert.equal(first.initials, true); assert.equal(first.opening, undefined);
+  while ((step = s.next(T0))) { if (step.card?.id === late.id && step.item.retry) break; if (!step.intro && !step.activity.multi) s.answer(step, true, T0, {}); }
+  assert.equal(step.activity.aided, true); assert.equal(step.activity.hint.toLowerCase(), hintOf(step.activity.accepted[0], 'initials').toLowerCase());
+  s.answer(step, false, T0, {});
+  const second = s.queue.find(i => i.id === late.id && i.retry); assert.equal(second.tries, 2); assert.equal(second.opening, true); assert.equal(second.initials, undefined);
+  while ((step = s.next(T0))) { if (step.card?.id === late.id && step.item.retry) break; if (!step.intro && !step.activity.multi) s.answer(step, true, T0, {}); }
+  assert.equal(step.activity.aided, true); assert.equal(step.activity.hint.toLowerCase(), hintOf(step.activity.accepted[0], 'opening').toLowerCase()); assert.notEqual(step.activity.hint.toLowerCase(), step.activity.accepted[0].toLowerCase(), 'l’aide ne donne jamais toute la réponse');
+  s.answer(step, false, T0, {});
+  assert.equal(s.queue.find(i => i.id === late.id && i.retry), undefined, 'deux rattrapages au plus');
+  // Conseil « sans mots pièges » : il ne vise plus un proverbe. Prompt et textes accordés.
+  const tip = audit(d).find(x => x.key === 'auNoTraps'); assert.ok(!tip || tip.cards.every(c => kindOf(c, 'fr') !== 'proverbe'));
+  for (const l of ['fr', 'en', 'es']) {
+    const text = Object.values(buildPrompts({ lang: l, level: 'B1', topic: 'x', count: 20 })).filter(v => typeof v === 'string').join('\n');
+    assert.ok(/l'étudiant l'écrit en entier, donc ses phrases d'exemple le montrent dans une situation/.test(text) && /Une fiche "expression", "proverbe" ou "mot \+ préposition" n'a pas de mots pièges/.test(text), 'prompt ' + l);
+    for (const k of ['literalTag', 'qTypeExpr', 'qTypeProverb', 'qClozeLong']) assert.ok(STR_FU[l][k], l + ' ' + k); assert.equal(STR_FU[l].rulesText[7][1].split('\n').length, 5, l + ' : une ligne de plus dans « Les erreurs »');
+  }
+  assert.equal(STR_FU.fr.literalTag.replace(/[  ]/g, ' '), 'Mot à mot');
 });
 
 await Promise.all(pending);

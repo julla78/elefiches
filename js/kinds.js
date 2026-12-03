@@ -72,8 +72,10 @@ export const takesHolder = kind => HOLDERS.has(kind);
 //   cake ») et d'autres (« once in a blue moon », « du coup ») : la forme du groupe, ou celle de sa définition, désignerait
 //   la réponse, et rien de ce qui est écrit sur la fiche ne permet de lire cette forme sans se tromper (« to some extent »
 //   n'est pas un verbe, « the other day » n'est pas un nom). Décision du 29 novembre 2026, après essais : elles s'écrivent.
+// - Un proverbe ou un dicton s'écrit en entier (décision du 28 novembre 2026) : parmi d'autres réponses, il se reconnaîtrait
+//   à sa longueur et à sa forme de phrase, et le choisir ne prépare pas à l'écrire.
 // - Une fiche sans catégorie (« autre ») n'a pas non plus de question à choix.
-const WRITTEN_ONLY = new Set(['autre', 'mot + préposition', 'expression']);
+const WRITTEN_ONLY = new Set(['autre', 'mot + préposition', 'expression', 'proverbe']);
 export const choosable = kind => !WRITTEN_ONLY.has(kind);
 
 // Catégories dont l'image peut montrer le sens littéral (« tomber dans les pommes » dessiné comme une chute dans des
@@ -81,6 +83,8 @@ export const choosable = kind => !WRITTEN_ONLY.has(kind);
 // pour elles : une case de moins à lire sur toutes les autres fiches.
 const FIGURATIVE = new Set(['expression', 'proverbe']);
 export const canBeLiteral = kind => FIGURATIVE.has(kind);
+// Unités longues (expressions, proverbes) : écrites en entier, avec une aide graduée après un échec (voir session.js).
+export const longUnit = kind => FIGURATIVE.has(kind);
 
 // Une fiche « aussi auxiliaire » (BE, HAVE, DO ; être, avoir ; haber) ou « aussi verbe » (NEED, DARE) : l'autre nature
 // du mot, confirmée par l'enseignant et montrée à l'étudiant sur la fiche de découverte. Elle ne change aucune question.

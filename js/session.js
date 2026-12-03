@@ -2,7 +2,7 @@
 // Les questions se répondent par un choix ou par une réponse courte écrite (un mot ou une expression).
 import { review, isNew, isDue, boxOf, HERD_BOX, known } from './scheduler.js';
 import { check, variants, articleOf, visible, unheld, norm, noAcc, noArt } from './match.js';
-import { kindOf, isVerb, takesHolder, choosable } from './kinds.js';
+import { kindOf, isVerb, takesHolder, choosable, longUnit } from './kinds.js';
 export { kindOf };
 import { spec, LIMITS } from './levels.js';
 
@@ -282,11 +282,15 @@ const lowerWords = deck => (deck._lower ??= new Set(deck.cards.flatMap(c => [...
 // Aide à l'écriture : la première lettre, avec ou sans la longueur du mot. Jamais plus : on n'épelle pas à la place de l'étudiant.
 // 'initials' (premier rattrapage d'une expression de plusieurs mots, décision du 29 novembre 2026) : l'initiale de chaque
 // mot, donc aussi le nombre de mots, sans aucune longueur (« t… d… l… p… » pour « tomber dans les pommes »).
+// 'opening' (second rattrapage) : la première moitié des mots en toutes lettres (arrondie vers le bas, un mot au moins,
+// jamais le dernier), puis l'initiale des suivants (« tomber dans l… p… », « Mieux vaut t… q… j… »).
 const initial = w => (/^[^\p{L}\p{N}]*[\p{L}\p{N}]/u.exec(w) || [[...w][0] || ''])[0];
 export const wordCount = answer => String(answer || '').trim().split(/\s+/).filter(Boolean).length;
+const words2 = text => String(text || '').split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length;
 export function hintOf(answer, mode) {
   if (!mode || !answer) return '';
   if (mode === 'initials') return answer.trim().split(/\s+/).map(w => initial(w) + '…').join(' ');
+  if (mode === 'opening') { const w = answer.trim().split(/\s+/), full = Math.min(w.length - 1, Math.max(1, Math.floor(w.length / 2))); return w.map((x, i) => (i < full ? x : initial(x) + '…')).join(' '); }
   if (mode === 'first') return answer[0] + '…';
   return answer.split(' ').map((w, i) => (i ? '_' : w[0]) + ' _'.repeat(Math.max(0, [...w].length - 1))).join('   ');
 }
@@ -367,10 +371,13 @@ function ladder(deck, card, box, { audio = false, alt = false } = {}) {
   if (box === 4) return [...(audio && alt && !needsContext ? ['speak'] : []), 'order', 'cloze-type', 'type', 'cloze-choice', 'qcm-rev'];
   return ['number', ...(alt && !needsContext ? ['sentence'] : []), 'situation-type', 'type', 'cloze-type', 'cloze-choice', 'qcm-rev'];
 }
-// Catégories dont une réponse écrite de plusieurs mots reçoit, après un échec, les initiales au PREMIER rattrapage
-// seulement (le second reste sans aide). Écrire d'emblée une expression entière est une marche haute : c'est la première
-// marche de l'aide graduée prévue pour les unités longues. Avis d'experts, à mesurer aux essais : aucune étude lue.
-const INITIALS_FOR = new Set(['expression']);
+// Aide graduée des unités longues (expressions, proverbes : longUnit, kinds.js), décision du 3 décembre 2026. Le premier
+// essai est toujours sans cette aide. Après un échec à l'écrit sur une réponse de plusieurs mots : au premier rattrapage,
+// l'initiale de chaque mot ; au second, les premiers mots en toutes lettres et l'initiale des suivants. Une réussite
+// obtenue avec l'une ou l'autre aide est comptée comme aidée : l'éléphant ne grandit pas. Écrire d'emblée une expression
+// ou un proverbe entier est une marche haute ; l'échelle garde à l'étudiant la fin à retrouver de tête. Choix
+// « evidence-informed » : aucune étude lue en entier ne compare ces échelles pour des séquences en langue étrangère.
+export const aidFor = (kind, tries) => (!longUnit(kind) ? null : tries === 1 ? 'initials' : tries === 2 ? 'opening' : null);
 const hashInt = id => [...String(id)].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7);
 // Formes où l'étudiant se juge lui-même en comparant avec un modèle.
 export const SELF = ['speak', 'sentence', 'recall'];
@@ -416,12 +423,15 @@ export function exampleOrder(card, box, turn = 0) {
 // opts.force : forme imposée (rattrapage, phrase « bonus » du jour, défi, aperçu). opts.contrast : {text, id} de la
 // mauvaise réponse donnée juste avant ; le rattrapage oppose alors la bonne réponse à cette erreur précise.
 // opts.help : aide maximale à l'écriture (rattrapage). opts.gate : impose le rappel de tête (aperçu des exercices).
-// opts.initials : premier rattrapage d'une expression de plusieurs mots ; l'aide donne l'initiale de chaque mot, et la
-// réussite est alors comptée comme aidée (activity.aided).
-export function buildActivity(deck, card, box, rnd = Math.random, { force = null, prefer = [], contrast = null, help = false, gate = false, initials = false, audio = false, vary = false, turn = 0, mixed = false, avoid = null, lead = null } = {}) {
+// opts.initials, opts.opening : premier et second rattrapage d'une expression ou d'un proverbe de plusieurs mots ; l'aide
+// donne l'initiale de chaque mot, puis les premiers mots (voir aidFor), et la réussite est alors comptée comme aidée (activity.aided).
+export function buildActivity(deck, card, box, rnd = Math.random, { force = null, prefer = [], contrast = null, help = false, gate = false, initials = false, opening = false, audio = false, vary = false, turn = 0, mixed = false, avoid = null, lead = null } = {}) {
   const mean = c => meaning(c, deck.help), L = spec(deck), lures = L.options - 1;
   const holds = takesHolder(kindOf(card, deck.lang));
-  const typable = c => c && !c.multi && c.n <= 3 && !!visible(c.answer), discontinuous = /…|\.\.\./.test(card.word);
+  // Trois mots au plus dans un trou. Une expression ou un proverbe (longUnit) s'écrit en entier dans sa phrase, quelle que
+  // soit sa longueur, sauf si le trou prend toute la phrase : la question « écris le mot », d'après le sens, est alors plus claire.
+  const long = longUnit(kindOf(card, deck.lang)), sentenceWide = c => words2(c.text) <= c.n;
+  const typable = c => c && !c.multi && (c.n <= 3 || (long && !sentenceWide(c))) && !!visible(c.answer), discontinuous = /…|\.\.\./.test(card.word);
   // Verbe prépositionnel (en anglais : « prepositional & phrasal verbs ») : un trou qui ne prend que le verbe (« turn » dans
   // « Turn the light on. », « pense » dans « J'y pense. ») laisserait à l'écran, ou hors de la question, le petit mot
   // qu'il faut justement retenir. La phrase à trous n'est proposée à l'écrit que si le trou
@@ -454,8 +464,10 @@ export function buildActivity(deck, card, box, rnd = Math.random, { force = null
     return caseLike(pool.find(f => f && count(f) === count(answer)) || null, answer);
   };
   // Les signes invisibles ne comptent pas dans l'indice. Les initiales ne valent que pour une réponse de plusieurs mots.
-  const byInitials = answer => initials && wordCount(visible(answer)) > 1;
-  const hint = answer => hintOf(visible(answer), byInitials(answer) ? 'initials' : help ? 'pattern' : L.hint);
+  const byInitials = answer => (initials || opening) && wordCount(visible(answer)) > 1;
+  const hint = answer => hintOf(visible(answer), byInitials(answer) ? (opening ? 'opening' : 'initials') : help ? 'pattern' : L.hint);
+  // Un proverbe est une phrase : son aide garde la majuscule de la fiche (« M… v… t… q… j… »), que les formes acceptées n'ont pas.
+  const asWritten = v => (kindOf(card, deck.lang) === 'proverbe' && /^\p{Lu}/u.test(visible(card.word).trim()) ? v.charAt(0).toUpperCase() + v.slice(1) : v);
   // Une seule forme par question pour une fiche qui en a deux ; elle alterne d'une révision à l'autre.
   const forms = formsOf(card, deck.lang), fi = forms.length ? (hashInt(card.id) + box + turn) % forms.length : 0, form = forms[fi] || null;
   const one = d => { const f = d.id === card.id ? forms : formsOf(d, deck.lang); return f.length ? f[Math.min(fi, f.length - 1)].text : d.bare; };
@@ -524,7 +536,7 @@ export function buildActivity(deck, card, box, rnd = Math.random, { force = null
     },
     'cloze-type': () => written(turnClozes.find(c => typable(c) && whole(c))),
     'situation-type': () => (card.situation && !bad(0) && !awaited(card.echoes?.sit).length ? written(first, { situation: card.situation }) : null),
-    type: () => (discontinuous || isNumber(card.definition) ? null : (v => (v.length ? { answer: form ? form.text : card.word, accepted: v, hint: hint(v[0]), ...asked, gender: sex, kind, art: wantsArticle(v) } : null))(variants(form ? form.text : card.word, holds).filter(visible))),
+    type: () => (discontinuous || isNumber(card.definition) ? null : (v => (v.length ? { answer: form ? form.text : card.word, accepted: v, hint: hint(asWritten(v[0])), ...asked, gender: sex, kind, art: wantsArticle(v) } : null))(variants(form ? form.text : card.word, holds).filter(visible))),
     order: () => {
       for (const text of rank.map(i => exs[i])) {
         const raw = chunks(text, L.chunks);
@@ -701,7 +713,7 @@ export class Session {
     // pour le savoir (sur une très longue file, c'est cette construction répétée qui ferait attendre).
     const inDef = canMove && movedOf(item) < MOVES && card.definition ? (card.echoes?.def || []).filter(id => avoid.has(id)) : [];
     if (inDef.length) { requeue(this.queue, item, inDef); return AGAIN; }
-    const activity = buildActivity(this.deck, card, boxOf(this.progress[card.id]) || 1, this.rnd, { force, prefer: this.today, contrast: item.contrast, help: item.help, gate: item.gate, initials: item.initials, audio: this.audio, vary: true, turn: this.progress[card.id]?.fsrs?.reps || 0, avoid, lead: this.lead[card.id] });
+    const activity = buildActivity(this.deck, card, boxOf(this.progress[card.id]) || 1, this.rnd, { force, prefer: this.today, contrast: item.contrast, help: item.help, gate: item.gate, initials: item.initials, opening: item.opening, audio: this.audio, vary: true, turn: this.progress[card.id]?.fsrs?.reps || 0, avoid, lead: this.lead[card.id] });
     // Cette question montrerait le mot d'une fiche qui attend la sienne : elle passe après (voir « Fuites entre fiches »).
     // Construire une question coûte cher sur un très gros paquet : après BUILDS questions construites puis déplacées, la suivante est montrée.
     if (activity.echo && canMove && movedOf(item) < MOVES && ++this.built <= BUILDS) { requeue(this.queue, item, activity.echo); return AGAIN; }
@@ -756,7 +768,7 @@ export class Session {
       const contrast = info.chosen ? { text: info.chosen, id: activity.from?.[info.chosen] } : item.contrast;
       // Premier rattrapage RETRY_GAP mots plus loin, second en fin de séance : un rappel un peu éloigné demande plus d'effort et tient mieux
       // (Karpicke et Roediger 2007, exp. 3 ; Pyc et Rawson 2009 : études hors rattrapage d'erreur, transposées).
-      this.queue.splice(tries === 1 ? Math.min(this.queue.length, RETRY_GAP) : this.queue.length, 0, { id: card.id, kind: 'quiz', retry: true, tries, bonus: item.bonus, force: item.force || activity.type, contrast, gate: true, ...(tries === 1 && INITIALS_FOR.has(kindOf(card)) && activity.accepted && !activity.options ? { initials: true } : {}) });      // de tête : les choix n'arrivent qu'après la recherche ; aucune aide ajoutée, sauf les initiales d'une expression au premier rattrapage
+      this.queue.splice(tries === 1 ? Math.min(this.queue.length, RETRY_GAP) : this.queue.length, 0, { id: card.id, kind: 'quiz', retry: true, tries, bonus: item.bonus, force: item.force || activity.type, contrast, gate: true, ...(activity.accepted && !activity.options && aidFor(kindOf(card), tries) ? { [aidFor(kindOf(card), tries)]: true } : {}) });      // de tête : les choix n'arrivent qu'après la recherche ; aucune aide ajoutée, sauf les initiales d'une expression au premier rattrapage
     }
     return P[card.id];
   }
