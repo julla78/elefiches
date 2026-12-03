@@ -861,7 +861,7 @@ function home() {
       ${setrow('appLang', seg('lang', S.lang, [['auto', t('auto')], ...Object.entries(LANG_NAMES)]))}
       <p class="sethint">${t('autoHint')}</p>
       ${setrow('help', seg('help', S.help, [['none', t('helpNone')], ...Object.entries(LANG_NAMES)]))}
-      ${S.langsAsked.length ? `<div class="setrow"><span id="lgset">${t('lgTitle')}</span><div class="placelist" role="group" aria-labelledby="lgset">${S.langsAsked.map(l => `<button type="button" class="pick" data-action="lang-set" data-value="${esc(l)}" aria-pressed="${S.langs.includes(l)}">${esc(cap(langWord(l)))}</button>`).join('')}<button type="button" class="pick" data-action="lang-other" aria-pressed="${S.langsOther}">${t('lgOther')}</button></div></div>` : ''}
+      ${S.langsAsked.length ? `<div class="setrow"><span id="lgset">${t('lgTitle')}</span><div class="placelist" role="group" aria-labelledby="lgset">${S.langsAsked.map(l => `<button type="button" class="pick" data-action="lang-set" data-value="${esc(l)}" aria-pressed="${S.langs.includes(l)}"${ownLang(l)}>${esc(ownName(l))}</button>`).join('')}<button type="button" class="pick" data-action="lang-other" aria-pressed="${S.langsOther}">${t('lgOther')}</button></div></div>` : ''}
       ${S.decks.some(d => !planned(d)) ? setrow('duration', seg('minutes', S.minutes, [3, 5, 10, 15].map(m => [m, t('min', m)]))) : ''}
       ${setrow('sound', seg('sound', S.sound ? '1' : '0', [['1', t('on')], ['0', t('off')]]))}
       ${setrow('voiceAuto', seg('voice', S.voice ? '1' : '0', [['1', t('onF')], ['0', t('offF')]]))}
@@ -1616,6 +1616,12 @@ const duo = (c, lang) => (c.image && faceOf(c, 1) !== c.image && formsOf(c, lang
 // question dans la séance (règle des fuites entre fiches).
 const FRIEND_LANGS = ['fr', 'en', 'es'];
 const langWord = l => (FRIEND_LANGS.includes(l) ? t('lang_' + l) : l);
+// Sur les pastilles (écran « Autres langues que je parle », réglages), chaque langue s'écrit dans la langue elle-même : l'étudiant
+// y reconnaît la sienne quelle que soit la langue de l'interface, et le lecteur d'écran la prononce dans cette langue (attribut lang).
+// Une langue écrite à la main par l'enseignant garde le nom qu'il a écrit. Les notes (« En anglais, … ») gardent langWord.
+const OWN_NAMES = new Map([['fr', 'Français'], ['en', 'English'], ['es', 'Español']]);
+const ownName = l => OWN_NAMES.get(l) ?? cap(l);
+const ownLang = l => (OWN_NAMES.has(l) ? ` lang="${l}"` : '');
 const fill = (key, ...parts) => esc(t(key, ...parts.map((_, i) => `\u0001${i}\u0002`))).replace(/\u0001(\d)\u0002/g, (m, i) => parts[+i] ?? '');
 // Un signe « attention » au trait, aux angles ronds : ni plein ni carré.
 const warnIcon = () => `<svg class="ffico" viewBox="0 0 24 24" role="img" aria-label="${esc(t('ffWarn'))}"><path d="M12 3.6c.8 0 1.5.4 1.9 1.1l7.2 12.4c.8 1.4-.2 3.2-1.9 3.2H4.8c-1.7 0-2.7-1.8-1.9-3.2L10.1 4.7c.4-.7 1.1-1.1 1.9-1.1z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M12 9.3v4.6" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><circle cx="12" cy="16.9" r="1.2" fill="currentColor"/></svg>`;
@@ -1689,7 +1695,7 @@ function langsView() {
   return `<button class="link" data-action="home">← ${t('back')}</button>
     <h1 id="lgh" tabindex="-1">${t('lgTitle')}</h1>
     <p class="banner say">${t('lgLead')}</p>
-    <ul class="placelist" aria-labelledby="lgh">${L.list.map(l => `<li><button type="button" class="pick" data-action="lang-pick" data-value="${esc(l)}" aria-pressed="${L.pick.includes(l)}">${esc(cap(langWord(l)))}</button></li>`).join('')}<li><button type="button" class="pick" data-action="lang-none" aria-pressed="${!!L.none}">${t('lgOther')}</button></li></ul>
+    <ul class="placelist" aria-labelledby="lgh">${L.list.map(l => `<li><button type="button" class="pick" data-action="lang-pick" data-value="${esc(l)}" aria-pressed="${L.pick.includes(l)}"${ownLang(l)}>${esc(ownName(l))}</button></li>`).join('')}<li><button type="button" class="pick" data-action="lang-none" aria-pressed="${!!L.none}">${t('lgOther')}</button></li></ul>
     <div class="stack"><button class="primary" data-action="lang-go">${t('next')}</button></div>`;
 }
 // Image d'appui, plus petite : partout où l'indice donné est le sens du mot, l'image l'accompagne.

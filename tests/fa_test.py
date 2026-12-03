@@ -138,7 +138,8 @@ with sync_playwright() as p:
     assert page.evaluate(f"{S}.langs.length + {S}.langsAsked.length") == 0
     did = page.evaluate(f"{deck(page, N)}.id"); page.click(f'[data-action=start][data-id="{did}"]'); page.wait_for_selector('[data-action=lang-go]')
     assert flat(page.inner_text('#app h1')) == 'Autres langues que je parle' and flat(page.inner_text('#app .banner.say')) == 'Touche tes langues. Elles aident à comparer les mots.'
-    assert [flat(x) for x in page.locator('[data-action=lang-pick]').all_inner_texts()] == ['Anglais', 'Espagnol']
+    assert [flat(x) for x in page.locator('[data-action=lang-pick]').all_inner_texts()] == ['English', 'Español'], 'chaque langue dans la langue elle-même (décision du 3 décembre)'
+    assert page.eval_on_selector_all('[data-action=lang-pick]', 'els => els.map(e => e.lang)') == ['en', 'es']
     assert flat(page.inner_text('[data-action=lang-none]')) == 'Autre' and page.get_attribute('[data-action=lang-none]', 'aria-pressed') == 'false'
     assert page.eval_on_selector_all('[data-action=lang-pick]', 'els => els.map(e => e.getAttribute("aria-pressed"))') == ['false', 'false']
     words = len(flat(page.inner_text('#app')).split()); assert words <= 25, f'écran des langues : {words} mots'
@@ -150,13 +151,13 @@ with sync_playwright() as p:
     # Revenir à l'accueil ne vaut pas réponse : la question revient.
     page.click('[data-action=home]'); page.wait_for_selector('.deck'); assert page.evaluate(f"{S}.langsAsked.length") == 0
     page.click(f'[data-action=start][data-id="{did}"]'); page.wait_for_selector('[data-action=lang-go]')
-    page.locator('[data-action=lang-pick]', has_text='Anglais').click(); page.wait_for_timeout(100)
+    page.locator('[data-action=lang-pick]', has_text='English').click(); page.wait_for_timeout(100)
     assert page.eval_on_selector_all('[data-action=lang-pick]', 'els => els.map(e => e.getAttribute("aria-pressed"))') == ['true', 'false']
     page.screenshot(path=f'{out}/fa-3-autres-langues.png')
-    page.locator('[data-action=lang-pick]', has_text='Espagnol').click(); page.click('[data-action=lang-none]'); page.wait_for_timeout(100)
+    page.locator('[data-action=lang-pick]', has_text='Español').click(); page.click('[data-action=lang-none]'); page.wait_for_timeout(100)
     assert page.eval_on_selector_all('#app .placelist button', 'els => els.map(e => e.getAttribute("aria-pressed"))') == ['true', 'true', 'true']
     page.screenshot(path=f'{out}/fa-3b-autre.png')
-    page.locator('[data-action=lang-pick]', has_text='Espagnol').click(); page.wait_for_timeout(100)
+    page.locator('[data-action=lang-pick]', has_text='Español').click(); page.wait_for_timeout(100)
     page.click('[data-action=lang-go]'); until(page, f"!!{S}.session && !!window.__elefiches.step")
     assert page.evaluate(f"[{S}.langs, {S}.langsAsked, {S}.langsOther]") == [['en'], ['en', 'es'], True], '« Autre » gardé, sans langue ajoutée'
 
@@ -223,9 +224,9 @@ with sync_playwright() as p:
     assert page.evaluate(f"[{S}.langs, {S}.langsAsked]") == [['en'], ['en', 'es']], 'la réponse est gardée sur l\'appareil'
     page.evaluate("document.querySelector('details.settings[data-k=set]').open = true"); page.wait_for_timeout(100)
     assert 'Autres langues que je parle' in flat(page.inner_text('details.settings[data-k=set]'))
-    assert page.eval_on_selector_all('[data-action=lang-set]', 'els => els.map(e => [e.textContent.trim(), e.getAttribute("aria-pressed")])') == [['Anglais', 'true'], ['Espagnol', 'false']]
+    assert page.eval_on_selector_all('[data-action=lang-set]', 'els => els.map(e => [e.textContent.trim(), e.getAttribute("aria-pressed")])') == [['English', 'true'], ['Español', 'false']]
     assert page.get_attribute('[data-action=lang-other]', 'aria-pressed') == 'true', '« Autre » retrouvé dans les réglages'
-    page.locator('[data-action=lang-set]', has_text='Espagnol').click(); page.wait_for_timeout(200)
+    page.locator('[data-action=lang-set]', has_text='Español').click(); page.wait_for_timeout(200)
     assert page.evaluate(f"{S}.langs") == ['en', 'es']
     page.click('[data-action=lang-other]'); page.wait_for_timeout(200); assert page.evaluate(f"{S}.langsOther") is False
     page.click('[data-action=lang-other]'); page.wait_for_timeout(200); assert page.evaluate(f"{S}.langsOther") is True

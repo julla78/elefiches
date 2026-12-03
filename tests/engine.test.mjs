@@ -2324,6 +2324,15 @@ t('faux amis et mots à ne pas confondre : une liste par langue, lue, bornée, e
     const P = buildPrompts({ lang, level: 'A2', topic: 'Essai', count: 10 }), all = JSON.stringify(P);
     assert.ok(all.includes('\\"falseFriend\\":[]') && all.includes(word) && all.includes(pair) && all.includes('FAUX AMI') && all.includes('MOTS À NE PAS CONFONDRE') && all.includes(trap.replace(/"/g, '\\"')), lang);
     assert.ok(all.includes('3 ter. Mots qui ressemblent') && all.includes('2 quater. Mots qui ressemblent'), lang);
+    // Prompt durci (décision du 3 décembre) : confusion réelle seulement, et mot juste au-dessus du niveau signalé dans « doubt », dans la consigne et dans les deux contrôles.
+    const cnt = (text, x) => text.split(x).length - 1;
+    for (const k of ['file', 'cards']) {      // les deux prompts de création : la consigne et le contrôle « 3 ter »
+      assert.equal(cnt(P[k], 'peut VRAIMENT confondre les deux mots'), 1, lang + ' ' + k + ' : la consigne exige une confusion réelle');
+      assert.equal(cnt(P[k], 'se ressemblent trop peu pour qu\'un étudiant de niveau A2 les confonde vraiment'), 1, lang + ' ' + k + ' : le contrôle retire une ressemblance lointaine');
+      assert.equal(cnt(P[k], 'au-dessus du niveau A2'), 2, lang + ' ' + k + ' : un mot juste au-dessus du niveau est signalé dans « doubt », dans la consigne et dans le contrôle');
+    }
+    assert.equal(cnt(P.review, 'se ressemblent trop peu pour qu\'un étudiant de niveau A2 les confonde vraiment'), 1, lang + ' : la relecture retire une ressemblance lointaine');
+    assert.equal(cnt(P.review, 'au-dessus du niveau A2'), 1, lang + ' : la relecture signale un mot juste au-dessus du niveau');
     assert.ok(!/addition/i.test(all.slice(all.indexOf('- \\"falseFriend\\"'), all.indexOf('- \\"doubt\\"'))), lang + ' : « addition » n’est jamais donnée en exemple de faux ami');
     // chaque exemple du prompt est une entrée que l'appli sait lire en entier
     for (const m of all.matchAll(/\[(\{\\"lang\\":[^\]]*\})\]/g)) assert.ok(friendReady(normFriends(JSON.parse('[' + m[1].replace(/\\"/g, '"').replace(/\\\\'/g, "'") + ']'))?.[0]), lang + ' ' + m[1]);
