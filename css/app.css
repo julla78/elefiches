@@ -703,6 +703,7 @@ section.card > .trunk { margin-top: 14px; }
 .feedback.miss .recap { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 1.25rem; }
 .feedback.miss .recap .recapimg { margin-right: 0; }
 .feedback.miss .recap.spelling { font-size: 1.5rem; }
+.feedback.miss .recap mark { background: var(--good-soft); color: inherit; border-bottom: 3px solid var(--good); padding: 0 2px; border-radius: 4px; }      /* mot manqué d'une unité longue : même signe que la lettre à revoir */
 .primary.hold[aria-disabled="true"] { position: relative; overflow: hidden; background: var(--brand-soft); color: var(--brand-text); box-shadow: none; cursor: progress; }
 .primary.hold[aria-disabled="true"]::after { content: ""; position: absolute; left: 0; bottom: 0; height: 8px; width: 100%; background: var(--brand); transform-origin: left; animation: hold var(--hold, 3s) linear var(--held, 0s) both; }
 @keyframes hold { from { transform: scaleX(0); } to { transform: scaleX(1); } }

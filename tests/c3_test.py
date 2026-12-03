@@ -6,6 +6,8 @@
 #      reste visible dans la question.
 #   3. Aide graduée après un échec : les initiales au premier rattrapage, les premiers mots au second ; une réussite aidée
 #      ne pose pas la question « Comment c'était ? ».
+#      Lot « C3 bis » : le retour d'une réussite aidée dit « Oui, avec l'aide. » ; après une réussite avec les initiales, un
+#      dernier essai sans aide est mis en fin de séance ; après une erreur, les mots manqués sont marqués dans la fiche.
 #   4. Les règles du jeu le disent en une ligne ; l'éditeur dit à l'enseignant que l'image est cachée pendant l'écriture.
 import sys, re, os, json, base64, tempfile, shutil, atexit
 from playwright.sync_api import sync_playwright
@@ -96,6 +98,7 @@ with sync_playwright() as p:
         page.fill('form.typed input[name=answer]', 'tomber dans les poires'); page.click('form.typed button.primary'); until(page, f"!!{S}.feedback")
         assert page.evaluate(f"{S}.feedback.ok") is False and page.locator('.card.feedback img.recapimg').count() == 1, 'l’image revient dans le retour'
         assert page.locator('.card.study:not(.feedback) img').count() == 0, 'elle ne revient pas dans le corps de la question (pas de saut d’écran)'
+        assert [flat(m) for m in page.locator('.card.feedback .recap mark').all_inner_texts()] == ['pommes'], 'le mot manqué est marqué dans la fiche, et lui seul'
         page.locator('.card.feedback').scroll_into_view_if_needed(); page.screenshot(path=f'{out}/c3-4-retour-avec-image-{tag}.png')
 
         # ---- 3. Aide graduée : premier essai sans elle, puis les initiales, puis les premiers mots ; réussite comptée comme aidée.
@@ -118,6 +121,18 @@ with sync_playwright() as p:
         answer('Mieux vaut tard que jamais.')
         fb = page.evaluate(f"({{ ok: {S}.feedback.ok, ask: !!{S}.feedback.ask, assisted: !!{S}.feedback.assisted }})")
         assert fb == {'ok': True, 'ask': False, 'assisted': True}, fb      # pas de « Comment c'était ? » : la réussite est aidée
+        assert flat(page.inner_text('.card.feedback h3')) == "Oui, avec l'aide.", page.inner_text('.card.feedback h3')
+        page.locator('.card.feedback').scroll_into_view_if_needed(); page.screenshot(path=f'{out}/c3-10-reussite-aidee-{tag}.png')
+        assert retry() == {'tries': 2, 'initials': False, 'opening': True}, 'réussie avec les premiers mots : aucun dernier essai (trois questions au plus)'
+        # Réussie avec les INITIALES : un dernier essai sans aide est mis en fin de séance.
+        W = "Qui ne tente rien n'a rien."
+        page.evaluate(FORCE, [W, 'type', 3, None]); answer('Qui ne dit rien'); assert page.evaluate(f"{S}.feedback.ok") is False
+        assert [flat(m) for m in page.locator('.card.feedback .recap mark').all_inner_texts()] == ['tente', "n'a", 'rien.'], page.locator('.card.feedback .recap').inner_html()
+        page.locator('.card.feedback').scroll_into_view_if_needed(); page.screenshot(path=f'{out}/c3-11-mots-manques-{tag}.png')
+        page.evaluate(FORCE, [W, 'type', 3, {'gate': True, 'initials': True}]); answer("Qui ne tente rien n'a rien")
+        assert flat(page.inner_text('.card.feedback h3')) == "Oui, avec l'aide."
+        last = page.evaluate(f"(() => {{ const s = {S}.session, c = s.deck.cards.find(c => c.word === {W!r}), q = s.queue, i = q[q.length - 1]; return i && i.id === c.id ? {{ final: i.final === true, tries: i.tries, aid: !!(i.initials || i.opening) }} : null; }})()")
+        assert last == {'final': True, 'tries': 2, 'aid': False}, last
         got = page.evaluate(FORCE, ['Tomber dans les pommes', 'type', 3, {'gate': True, 'opening': True}]); assert got['hint'] == 'tomber dans l… p…', got
         # Un nom ne reçoit jamais cette aide : l'échelle est décidée par la catégorie.
         assert page.evaluate("import('./js/session.js').then(m => [m.aidFor('nom', 1), m.aidFor('nom', 2), m.aidFor('proverbe', 1), m.aidFor('expression', 2)])") == [None, None, 'initials', 'opening']

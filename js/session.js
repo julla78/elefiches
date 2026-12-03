@@ -771,6 +771,11 @@ export class Session {
       // (Karpicke et Roediger 2007, exp. 3 ; Pyc et Rawson 2009 : études hors rattrapage d'erreur, transposées).
       this.queue.splice(tries === 1 ? Math.min(this.queue.length, RETRY_GAP) : this.queue.length, 0, { id: card.id, kind: 'quiz', retry: true, tries, bonus: item.bonus, force: item.force || activity.type, contrast, gate: true, ...(activity.accepted && !activity.options && aidFor(kindOf(card), tries) ? { [aidFor(kindOf(card), tries)]: true } : {}) });      // de tête : les choix n'arrivent qu'après la recherche ; aucune aide ajoutée, sauf les initiales d'une expression au premier rattrapage
     }
+    // Dernier essai SANS aide (décision du 3 décembre 2026) : une unité longue réussie avec les initiales est redemandée une
+    // fois en fin de séance, sans aucune aide, parce que le contrôle n'en donne pas. Jamais plus de trois questions sur la même
+    // unité dans une séance : essai, initiales, puis ce dernier essai (ou les premiers mots si les initiales ont échoué).
+    // tries: 2 : un échec à ce dernier essai n'ajoute plus rien. La note du jour, fixée à la première réponse, ne change pas.
+    if (ok && item.retry && item.initials && activity.aided && !item.final) this.queue.push({ id: card.id, kind: 'quiz', retry: true, tries: 2, final: true, bonus: item.bonus, force: item.force || activity.type, contrast: item.contrast, gate: true });
     return P[card.id];
   }
 

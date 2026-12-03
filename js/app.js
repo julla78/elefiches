@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { deckFromCSV, deckFromJSON, deckFromAnki, mergeDecks, audit, REGISTERS, safeKey, deckToJSON, looksJSON, levelIn, prepare, serialize, hash, demoDeck, MODELS, safeUrl, safeAudio, DEMO_IMAGES, DEMO_IMAGES2, LEVELS, PLAN_DAYS, adviseDays, normFriends, friendReady, FRIEND_MAX, friendLang, deckLangs } from './deck.js';
 import { summary, boxOf, dueInDays, isNew, isDue, stageOf, HERD_BOX, shiftProgress, nextDueIn } from './scheduler.js';
 import { Session, Challenge, Tour, Placement, meaning, gloss, pickNew, judge, roomFor, buildActivity, ANCHOR_BOX, SELF, kindOf, suggestKind, genderOf, needsGender, GENDERED_LANGS, cleanFirst, formsOf, faceOf } from './session.js';
-import { clozeParts, norm, noAcc, noArt, diffParts, remark, spoken, slug } from './match.js';
+import { clozeParts, norm, noAcc, noArt, diffParts, remark, spoken, slug, wordMisses } from './match.js';
 import { KINDS, kindsFor, alsoOf, withAlso, dualOf, kindExample, kindVariant, canBeLiteral, choosable } from './kinds.js';
 import { unzip, typeOf } from './zip.js';
 import { buildPrompts, GRIDS, gridOf } from './prompts.js';
@@ -1924,7 +1924,7 @@ function holdRelease() {
 const nextBtn = () => { const left = holdLeft(); return `<button class="primary${left > 0 ? ' hold' : ''}" data-action="next"${left > 0 ? ` aria-disabled="true" style="--hold:${HOLD_MS}ms;--held:${left - HOLD_MS}ms"` : ''} autofocus>${t('next')}</button>`; };
 function feedbackView(step, lang) {
   const { card, activity: a } = step, fb = S.feedback, s = S.session, help = s.deck.help;
-  const plc = !!s.placement, title = plc ? t(fb.ok ? 'plcYes' : 'plcNo') : fb.ok ? t(['ok1', 'ok2', 'ok3'][fb.n % 3]) : a.multi ? t('almost') : t('no');
+  const plc = !!s.placement, title = plc ? t(fb.ok ? 'plcYes' : 'plcNo') : fb.ok && fb.assisted && a.aided ? t('okAided') : fb.ok ? t(['ok1', 'ok2', 'ok3'][fb.n % 3]) : a.multi ? t('almost') : t('no');
   if (a.multi) {
     const missed = (S.local?.missed || S.local?.errors || []).map(id => s.deck.byId[id]);
     return `<div class="card feedback ${fb.ok ? 'good' : 'soft'}" role="status" aria-live="polite"><h3>${title}</h3>
@@ -1948,6 +1948,12 @@ function feedbackView(step, lang) {
   // Un mot n'est jamais montré sans son sens ni ses exemples : sans eux, il n'y aurait rien à étudier pendant l'attente.
   // Ni phrase d'humour, ni recopie, ni second éléphanteau : celui de la barre réagit déjà.
   const same = sp && a.answer.toLowerCase() === String(card.word).toLowerCase(), marked = sp ? `${esc(sp[0])}<mark>${esc(sp[1])}</mark>${esc(sp[2])}` : '';
+  // Unité longue ratée : les mots manqués sont marqués dans le mot de la fiche, sans un mot de plus à l'écran (décision du
+  // 3 décembre 2026). La bonne réponse de la question (forme de la phrase, ou mot de la fiche) et le mot de la fiche ont le
+  // même nombre de mots : sinon rien n'est marqué, plutôt que de marquer au mauvais endroit.
+  const cardWords = String(card.word).trim().split(/\s+/);
+  const misses = !fb.ok && !sp && fb.typed && typeof a.answer === 'string' && canBeLiteral(kindOf(card)) ? wordMisses(a.answer, fb.typed) : null;
+  const recapWord = misses && misses.length === cardWords.length ? cardWords.map((w, i) => (misses[i] ? `<mark>${esc(w)}</mark>` : esc(w))).join(' ') : esc(card.word);
   if (!fb.ok && !plc) {
     const flat = x => String(x).replace(/[’`´]/g, "'");
     const exs = fbExamples(card, a, fb, ['A1', 'A2'].includes(s.deck.level) ? 1 : 2);      // une seule phrase en A1 et A2 (moins à lire), deux ensuite
@@ -1957,7 +1963,7 @@ function feedbackView(step, lang) {
       ${explain ? `<p class="explain">${esc(explain)}</p>` : ''}${note ? `<p class="explain">${esc(note)}</p>` : ''}
       ${sp && !same ? `<p class="spelling" lang="${lang}">${marked}</p>` : ''}</div>
     <div class="fiche">
-      <p class="recap${same ? ' spelling' : ''}">${face(card, a) ? `<img class="recapimg" src="${esc(face(card, a))}" alt="">` : ''}<b lang="${lang}">${same ? marked : esc(card.word)}</b> ${listenBtn(card)}</p>
+      <p class="recap${same ? ' spelling' : ''}">${face(card, a) ? `<img class="recapimg" src="${esc(face(card, a))}" alt="">` : ''}<b lang="${lang}">${same ? marked : recapWord}</b> ${listenBtn(card)}</p>
       ${meaning(card, help) ? sense(card, lang, 'def fichedef') : ''}
       ${confusionNote(card, lang, fb.typed)}
       ${exs.map(e => `<p class="example">${boldIn(e, card.clozes.find(c => c.text === flat(e)), lang)}</p>`).join('')}</div>

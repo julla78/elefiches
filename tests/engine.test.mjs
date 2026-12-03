@@ -2528,5 +2528,48 @@ t('unités longues : proverbe toujours écrit, aide graduée (initiales, puis pr
   assert.equal(STR_FU.fr.literalTag.replace(/[  ]/g, ' '), 'Mot à mot');
 });
 
+// Lot « C3 bis » (3 décembre 2026) : dernier essai sans aide après une réussite avec les initiales, trois questions au plus
+// par unité dans une séance ; mots manqués d'une unité longue ; titre d'une réussite aidée.
+import { wordMisses } from '../js/match.js';
+t('C3 bis : dernier essai sans aide, trois questions au plus, mots manqués', () => {
+  assert.deepEqual(wordMisses('Tomber dans les pommes', 'tomber dans les poires'), [false, false, false, true]);
+  assert.deepEqual(wordMisses('Mieux vaut tard que jamais.', 'Mieux vaut tôt que jamais'), [false, false, true, false, false]);
+  assert.deepEqual(wordMisses('Qui ne tente rien n’a rien.', "qui tente rien n'a rien"), [false, true, false, false, false, false], 'un mot oublié');
+  assert.deepEqual(wordMisses('heavy rain', 'heavy rains'), [false, true]);
+  assert.deepEqual(wordMisses('Qui ne tente rien n’a rien.', 'Qui ne dit rien'), [false, false, true, false, true, true], 'un mot répété garde sa première place');
+  for (const [a, b] of [['tombé dans les pommes', 'zzz'], ['Mieux vaut tard que jamais.', 'mieux vaut tard que jamais'], ['bonjour', 'salut'], ['a b', ''], ['', 'a'], [undefined, undefined], ['a b', '   ']]) assert.equal(wordMisses(a, b), null, JSON.stringify([a, b]));
+  assert.equal(wordMisses('x '.repeat(500), 'x y').length, 60, 'soixante mots lus au plus'); assert.equal(wordMisses('<b>a</b> b', 'b')[0], true);
+  for (const l of ['fr', 'en', 'es']) assert.ok(STR_FU[l].okAided, l + ' okAided');
+  assert.equal(STR_FU.fr.okAided.replace(/[  ]/g, ' '), 'Oui, avec l’aide.');
+  const mk = (word, pos, ex) => ({ word, pos, definition: 'Sens de ' + word, examples: ex });
+  const d = prepare({ name: 'P (B1)', lang: 'fr', level: 'B1', cards: [mk('Mieux vaut tard que jamais.', 'proverbe', ['Tu arrives enfin ! [Mieux vaut tard que jamais].']), mk('Tomber dans les pommes', 'expression', ['Elle va [tomber dans les pommes].']),
+    mk('Un bateau', 'nom', ['Je vois [un bateau].']), mk('Un train', 'nom', ['Je prends [un train].']), mk('Un avion', 'nom', ['Je vois [un avion].'])] });
+  const fresh = () => { const P = {}; for (const c of d.cards) P[c.id] = review(review(review(undefined, 'good', T0 - 40 * 86400000), 'good', T0 - 30 * 86400000), 'again', T0 - 20 * 86400000); return P; };
+  // Le parcours d'une unité : réponses de l'étudiant données dans l'ordre ; renvoie l'aide de chaque question posée sur elle.
+  const play = (card, answers) => {
+    const s = new Session(d, fresh(), { now: T0, rnd: () => 0.5 }), seen = []; let step, k = 0;
+    for (let i = 0; i < 300 && (step = s.next(T0)); i++) {
+      if (step.intro || step.activity.multi) continue;
+      if (step.card?.id !== card.id) { s.answer(step, true, T0, {}); continue; }
+      seen.push({ aid: step.activity.aid || '', final: step.item.final === true, last: s.remaining === 0 });
+      const ok = answers[k++] ?? true; s.answer(step, ok, T0, ok && step.activity.aided ? { assisted: true } : {});
+    }
+    return { seen, s };
+  };
+  for (const card of d.cards.slice(0, 2)) {
+    // Essai raté, initiales réussies : un dernier essai sans aide, à la fin de la séance, et rien après, réussi ou non.
+    for (const last of [true, false]) {
+      const { seen } = play(card, [false, true, last]);
+      assert.deepEqual(seen.map(x => x.aid), ['', 'initials', ''], card.word); assert.equal(seen[2].final, true); assert.equal(seen[2].last, true, 'le dernier essai clôt la séance'); assert.equal(seen.length, 3);
+    }
+    // Essai raté, initiales ratées : les premiers mots, puis plus rien, même réussis (trois questions au plus).
+    for (const last of [true, false]) { const { seen } = play(card, [false, false, last]); assert.deepEqual(seen.map(x => x.aid), ['', 'initials', 'opening']); assert.equal(seen.some(x => x.final), false); }
+    // Réussie du premier coup : une seule question.
+    assert.equal(play(card, [true]).seen.length, 1);
+  }
+  // Un nom raté puis réussi au rattrapage : pas de dernier essai (l'échelle des unités longues ne le concerne pas).
+  const noun = play(d.cards[2], [false, true]); assert.ok(noun.seen.length <= 3 && noun.seen.every(x => !x.final && !x.aid));
+});
+
 await Promise.all(pending);
 console.log(`${n} groupes de tests réussis`);

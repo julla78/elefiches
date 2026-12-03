@@ -444,3 +444,20 @@ export const spoken = word => [...new Map(word.replace(/\s*\([^)]*\)/g, '').repl
 
 // Nom de fichier sûr pour un lien : minuscules, sans accent, chiffres et tirets (« Week-end à Londres » → « week-end-a-londres »).
 export const slug = text => noAcc(String(text).toLowerCase()).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+// Unité longue ratée (expression, proverbe) : quels mots de la bonne réponse manquent dans ce que l'étudiant a écrit ?
+// Renvoie un tableau de booléens, un par mot attendu (vrai = manqué), ou null quand il n'y a rien d'utile à montrer : réponse
+// vide, tout juste, ou rien de juste (tout marquer n'apprendrait rien). Les mots sont comparés sans casse ni ponctuation de
+// bord, dans l'ordre (plus longue suite commune) : un mot juste mais déplacé compte comme manqué à sa place.
+export function wordMisses(expected, typed) {
+  const key = w => String(w).toLowerCase().replace(/[’`´]/g, "'").replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+  const split = x => String(x || '').trim().split(/\s+/).filter(Boolean).slice(0, 60);
+  const E = split(expected), T = split(typed).map(key).filter(Boolean), K = E.map(key);
+  if (E.length < 2 || !T.length) return null;
+  const L = Array.from({ length: E.length + 1 }, () => new Array(T.length + 1).fill(0));
+  for (let i = E.length - 1; i >= 0; i--) for (let j = T.length - 1; j >= 0; j--) L[i][j] = K[i] && K[i] === T[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const miss = E.map(() => true);
+  for (let i = 0, j = 0; i < E.length && j < T.length;) { if (K[i] && K[i] === T[j]) { miss[i] = false; i++; j++; } else if (L[i + 1][j] > L[i][j + 1]) i++; else j++; }      // à égalité, on avance dans la réponse écrite : le mot attendu garde sa première chance
+  const n = miss.filter(Boolean).length;
+  return n === 0 || n === E.length ? null : miss;
+}
