@@ -94,7 +94,7 @@ details.ffnote > p { margin: 6px 0 0; }
 .kicker, .question { color: var(--muted); font-weight: 700; font-size: .95rem; }
 .kicker { color: var(--accent); text-transform: uppercase; letter-spacing: .06em; font-size: .8rem; }
 /* Légende d'une image du sens littéral (expression imagée, proverbe) : sous l'image, dans son axe. */
-.intro .literal { margin: -.35rem 0 .5rem; justify-self: center; text-align: center; color: var(--muted); font-size: .9rem; font-weight: 700; }
+.intro .literal { margin: -.35rem 0 .5rem; justify-self: center; text-align: center; color: var(--muted); font-size: 1rem; font-weight: 700; }
 .word { font-size: 2rem; line-height: 1.2; }
 .ipa { color: var(--muted); }
 .def { font-size: 1.1rem; } .def.big { font-size: 1.35rem; font-weight: 600; }
@@ -320,7 +320,7 @@ details.card.more h2 { margin-top: 18px; font-size: 1.15rem; }
 .import .sethint, .card > .sethint, details.more .sethint, .promptbox .sethint { padding: 0; }
 
 /* ---------- Version 8 : réponses courtes écrites, difficulté ressentie, paquet reçu ---------- */
-.helpline { color: var(--muted); margin-top: 10px; }
+.helpline { color: var(--muted); margin-top: 10px; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: .45em; align-items: baseline; }
 .helpline .tag { font-weight: 700; }
 .letters { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 1.15rem; color: var(--ink); white-space: pre-wrap; }
 .typed input { font-size: 1.2rem; min-height: 52px; width: 100%; }

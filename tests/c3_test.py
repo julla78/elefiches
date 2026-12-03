@@ -20,6 +20,7 @@ def until(page, expr, ms=8000):      # attente par relectures : la politique de 
         page.wait_for_timeout(100)
     raise AssertionError('attente dépassée : ' + expr)
 flat = lambda x: re.sub(r'\s+', ' ', re.sub(r'[  ]', ' ', (x or '').replace('’', "'"))).strip()
+LONG = "Il ne faut pas vendre la peau de l'ours avant de l'avoir tué."
 svg = lambda body: 'data:image/svg+xml;base64,' + base64.b64encode(('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240">' + body + '</svg>').encode()).decode()
 APPLE = lambda x, y, r, c='#e2574c': f'<circle cx="{x}" cy="{y}" r="{r}" fill="{c}"/><path d="M{x} {y - r + 2}q2 -9 9 -11" stroke="#7a5a3a" stroke-width="3" fill="none" stroke-linecap="round"/><ellipse cx="{x + 9}" cy="{y - r - 6}" rx="7" ry="4" fill="#7fb069" transform="rotate(-25 {x + 9} {y - r - 6})"/>'
 # « Tomber dans les pommes », au pied de la lettre : deux petites bottes qui dépassent d'un tas de pommes. Formes rondes, à-plats doux.
@@ -35,6 +36,7 @@ PACK = {"elefiches": 1, "name": "Proverbes (B1)", "lang": "fr", "level": "B1", "
   {"word": "Qui ne tente rien n'a rien.", "definition": "Il faut oser pour réussir.", "pos": "proverbe", "examples": ["Envoie ta candidature : [qui ne tente rien n'a rien].", "Elle a demandé une bourse, car [qui ne tente rien n'a rien]."]},
   {"word": "Petit à petit, l'oiseau fait son nid.", "definition": "On avance par de petits efforts répétés.", "pos": "proverbe", "examples": ["Continue tes révisions : [petit à petit, l'oiseau fait son nid].", "Dix mots par jour : [petit à petit, l'oiseau fait son nid]."]},
   {"word": "L'habit ne fait pas le moine.", "definition": "On ne juge pas une personne sur son apparence.", "pos": "proverbe", "examples": ["Il a l'air sévère, mais [l'habit ne fait pas le moine].", "Ne te fie pas à sa veste : [l'habit ne fait pas le moine]."]},
+  {"word": LONG, "definition": "On ne se réjouit pas d'un succès qui n'est pas encore obtenu.", "pos": "proverbe", "examples": ["Attends les résultats : [il ne faut pas vendre la peau de l'ours avant de l'avoir tué]."]},
   {"word": "Un bateau", "definition": "Véhicule qui avance sur l'eau.", "pos": "nom", "gender": "m", "examples": ["Je vois [un bateau] sur la Seine.", "Ce [bateau] part à midi."], "image": BATEAU},
   {"word": "Un loyer", "definition": "Argent payé chaque mois pour un logement.", "pos": "nom", "gender": "m", "examples": ["Je paie [un loyer] de six cents euros.", "Mon [loyer] augmente en janvier."]},
   {"word": "Une salle de bains", "definition": "Pièce où l'on se lave.", "pos": "nom", "gender": "f", "examples": ["L'appartement a [une salle de bains].", "Cette [salle de bains] est petite."]}]}
@@ -55,7 +57,7 @@ with sync_playwright() as p:
         path = os.path.join(TMP, 'proverbes.json'); open(path, 'w', encoding='utf-8').write(json.dumps(PACK))
         page.goto(url); page.wait_for_selector('.deck'); page.set_input_files('[data-file=packet]', path); until(page, f"!!{S}.decks.find(d => d.name === 'Proverbes (B1)')")
         cards = page.evaluate(f"{S}.decks.find(d => d.name === 'Proverbes (B1)').cards.map(c => [c.word, c.literal === true, /^data:image\\/(webp|png);base64/.test(c.image || '')])")
-        assert cards[0] == ['Tomber dans les pommes', True, True] and cards[5] == ['Un bateau', False, True], cards      # la marque « sens littéral » et les images redessinées sont gardées
+        assert cards[0] == ['Tomber dans les pommes', True, True] and cards[6] == ['Un bateau', False, True], cards      # la marque « sens littéral » et les images redessinées sont gardées
         page.locator('.deck', has_text='Proverbes (B1)').locator('button.primary').first.click(); until(page, f"!!{S}.session && !!window.__elefiches.step")
 
         # ---- 1. Un proverbe s'écrit toujours.
@@ -74,6 +76,7 @@ with sync_playwright() as p:
         # ---- 2. Image du sens littéral.
         page.evaluate(INTRO, ['Tomber dans les pommes']); page.wait_for_selector('.card.study.intro img.illus')
         assert flat(page.inner_text('.intro .literal')) == 'Mot à mot', page.inner_text('.intro .literal')
+        assert page.get_attribute('.intro .literal', 'aria-hidden') == 'true'
         box_i = page.locator('.intro img.illus').bounding_box(); box_l = page.locator('.intro .literal').bounding_box()
         assert box_l['y'] >= box_i['y'] + box_i['height'] - 1, 'la légende est sous l’image'
         assert abs((box_l['x'] + box_l['width'] / 2) - (box_i['x'] + box_i['width'] / 2)) <= 2, ('la légende est dans l’axe de l’image', box_i, box_l, page.evaluate("getComputedStyle(document.querySelector('.card.study.intro')).display + ' ' + getComputedStyle(document.querySelector('.intro img.illus')).justifySelf + ' ' + document.querySelector('.card.study.intro').getBoundingClientRect().width"))
@@ -92,6 +95,7 @@ with sync_playwright() as p:
         page.evaluate(FORCE, ['Tomber dans les pommes', 'type', 3, None])
         page.fill('form.typed input[name=answer]', 'tomber dans les poires'); page.click('form.typed button.primary'); until(page, f"!!{S}.feedback")
         assert page.evaluate(f"{S}.feedback.ok") is False and page.locator('.card.feedback img.recapimg').count() == 1, 'l’image revient dans le retour'
+        assert page.locator('.card.study:not(.feedback) img').count() == 0, 'elle ne revient pas dans le corps de la question (pas de saut d’écran)'
         page.locator('.card.feedback').scroll_into_view_if_needed(); page.screenshot(path=f'{out}/c3-4-retour-avec-image-{tag}.png')
 
         # ---- 3. Aide graduée : premier essai sans elle, puis les initiales, puis les premiers mots ; réussite comptée comme aidée.
@@ -103,11 +107,13 @@ with sync_playwright() as p:
         assert retry() == {'tries': 1, 'initials': True, 'opening': False}, retry()
         got = page.evaluate(FORCE, [LATE, 'type', 3, {'gate': True, 'initials': True}])
         assert got['type'] == 'type' and got['hint'] == 'M… v… t… q… j…' and got['aided'], got
+        assert page.get_attribute('form.typed input[name=answer]', 'aria-describedby') == 'helpline' and flat(page.locator('#helpline .vh').text_content()) == 'Initiales de 5 mots.'
         assert flat(page.inner_text('.helpline .letters')) == 'M… v… t… q… j…'; page.screenshot(path=f'{out}/c3-5-rattrapage-initiales-{tag}.png')
         answer('Mieux vaut tard que rien'); assert page.evaluate(f"{S}.feedback.ok") is False
         assert retry() == {'tries': 2, 'initials': False, 'opening': True}, retry()
         got = page.evaluate(FORCE, [LATE, 'type', 3, {'gate': True, 'opening': True}])
         assert got['hint'] == 'Mieux vaut t… q… j…' and got['aided'], got
+        assert flat(page.locator('#helpline .vh').text_content()) == 'Premiers mots, puis initiales : 5 mots.'
         assert flat(page.inner_text('.helpline .letters')) == 'Mieux vaut t… q… j…'; page.screenshot(path=f'{out}/c3-6-rattrapage-premiers-mots-{tag}.png')
         answer('Mieux vaut tard que jamais.')
         fb = page.evaluate(f"({{ ok: {S}.feedback.ok, ask: !!{S}.feedback.ask, assisted: !!{S}.feedback.assisted }})")
@@ -116,6 +122,12 @@ with sync_playwright() as p:
         # Un nom ne reçoit jamais cette aide : l'échelle est décidée par la catégorie.
         assert page.evaluate("import('./js/session.js').then(m => [m.aidFor('nom', 1), m.aidFor('nom', 2), m.aidFor('proverbe', 1), m.aidFor('expression', 2)])") == [None, None, 'initials', 'opening']
         assert page.evaluate("document.documentElement.scrollWidth") <= width, 'pas de débordement horizontal'
+        if tag == 'telephone':
+            page.set_viewport_size({'width': 320, 'height': 700})
+            got = page.evaluate(FORCE, [LONG, 'type', 3, {'gate': True, 'initials': True}]); assert got['hint'] == 'I… n… f… p… v… l… p… d… l… a… d… l… t…', got
+            r = page.evaluate("(() => { const t = document.querySelector('#helpline .tag').getBoundingClientRect(), l = document.querySelector('#helpline .letters'), rs = [...l.getClientRects()]; const rows = {}; for (const r of rs) { const k = Math.round(r.top); rows[k] = Math.min(rows[k] ?? 1e9, Math.round(r.left)); } return { tag: t.right, lefts: Object.values(rows), sw: document.documentElement.scrollWidth }; })()")
+            assert r['sw'] <= 320 and len(r['lefts']) >= 2 and all(x >= r['tag'] for x in r['lefts']) and len(set(r['lefts'])) == 1, r      # deux lignes, toutes deux à droite du mot « Aide »
+            page.screenshot(path=f'{out}/c3-9-aide-longue-320.png'); page.set_viewport_size({'width': width, 'height': height})
 
         # ---- 4. Règles du jeu et éditeur.
         page.goto('about:blank'); page.goto(url); page.wait_for_selector('.deck'); page.click('[data-action=rules]'); page.wait_for_selector('.rulelist')

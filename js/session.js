@@ -577,11 +577,11 @@ export function buildActivity(deck, card, box, rnd = Math.random, { force = null
     if (!a) continue;
     // gated : l'étudiant cherche d'abord la réponse de tête, les choix n'apparaissent qu'ensuite.
     const gated = !!a.options && type !== 'qcm' && type !== 'situation' && type !== 'listen' && (gate || (!contrast && box >= 2 && !force));
-    return { type, cardId: card.id, gated, rank, ...a, ...(a.accepted && byInitials(a.accepted[0]) ? { aided: true } : {}), ...nthOf(type, a), ...left(type, a) };
+    return { type, cardId: card.id, gated, rank, ...a, ...(a.accepted && byInitials(a.accepted[0]) ? { aided: true, aid: opening ? 'opening' : 'initials' } : {}), ...nthOf(type, a), ...left(type, a) };
   }
   // Aucune forme de l'échelle n'est possible en respectant la règle des catégories (fiche seule de sa catégorie) :
   // plutôt que de mêler les catégories, on demande d'écrire le mot (phrase à trou, sinon le mot d'après son sens).
-  if (!mixed) for (const type of ['cloze-type', 'type']) { const a = make[type]?.(); if (a) return { type, cardId: card.id, gated: false, rank, ...a, ...(a.accepted && byInitials(a.accepted[0]) ? { aided: true } : {}), ...nthOf(type, a), ...left(type, a) }; }
+  if (!mixed) for (const type of ['cloze-type', 'type']) { const a = make[type]?.(); if (a) return { type, cardId: card.id, gated: false, rank, ...a, ...(a.accepted && byInitials(a.accepted[0]) ? { aided: true, aid: opening ? 'opening' : 'initials' } : {}), ...nthOf(type, a), ...left(type, a) }; }
   // Dernier recours, quand rien ne peut être choisi ni écrit (fiche seule de sa catégorie, sans phrase, mot en deux parties) :
   // un rappel de tête. L'étudiant retrouve le mot d'après son sens, le découvre, puis se juge. Aucune catégorie n'est mêlée
   // et aucune fiche ne reste sans exercice.
@@ -754,7 +754,8 @@ export class Session {
       this.waiting.delete(card.id);
       record(!ok ? 'again' : info.assisted || info.hesitated ? 'hard' : 'good');
     }
-    this.stats.streak = ok ? this.stats.streak + 1 : 0;
+    // Une réussite obtenue avec l'aide graduée (initiales, premiers mots) ne casse pas la suite de bonnes réponses, et ne l'allonge pas non plus.
+    this.stats.streak = ok ? this.stats.streak + (activity.aided ? 0 : 1) : 0;
     this.stats.best = Math.max(this.stats.best, this.stats.streak);
     if (ok && this.today.includes(card.id) && !this.tamed.includes(card.id)) {
       if (item.first && twoStep) this.queue.splice(Math.min(this.queue.length, 3), 0, { id: card.id, kind: 'quiz', retry: true, bonus: true, ...(this.ease ? { force: 'type', help: true } : { force: 'cloze-choice' }) });

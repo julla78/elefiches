@@ -2491,8 +2491,8 @@ t('unités longues : proverbe toujours écrit, aide graduée (initiales, puis pr
   const dn = prepare({ name: 'n (B1)', lang: 'fr', level: 'B1', cards: [mk('Une salle de bains très claire', 'nom', ['Je vois [une salle de bains très claire] ici.']), mk('Un bateau', 'nom', ['Je vois [un bateau].']), mk('Un train', 'nom', ['Je prends [un train].'])] });
   assert.notEqual(buildActivity(dn, dn.cards[0], 3, () => 0.5, { force: 'cloze-type' }).type, 'cloze-type', 'un nom de cinq mots : pas de trou');
   // Les deux marches de l'aide, et la réussite aidée.
-  const a1 = buildActivity(d, late, 3, () => 0.5, { force: 'cloze-type', gate: true, initials: true }); assert.equal(a1.hint.toLowerCase(), 'm… v… t… q… j…'); assert.equal(a1.aided, true);
-  const a2 = buildActivity(d, late, 3, () => 0.5, { force: 'cloze-type', gate: true, opening: true }); assert.equal(a2.hint.toLowerCase(), 'mieux vaut t… q… j…'); assert.equal(a2.aided, true);
+  const a1 = buildActivity(d, late, 3, () => 0.5, { force: 'cloze-type', gate: true, initials: true }); assert.equal(a1.hint.toLowerCase(), 'm… v… t… q… j…'); assert.equal(a1.aided, true); assert.equal(a1.aid, 'initials');
+  const a2 = buildActivity(d, late, 3, () => 0.5, { force: 'cloze-type', gate: true, opening: true }); assert.equal(a2.hint.toLowerCase(), 'mieux vaut t… q… j…'); assert.equal(a2.aided, true); assert.equal(a2.aid, 'opening'); assert.equal(gap.aid, undefined);
   const t2 = buildActivity(d, alone, 3, () => 0.5, { force: 'type', gate: true, opening: true }); assert.equal(t2.hint, 'Qui ne tente r… n… r…', 'un proverbe garde sa majuscule dans l’aide'); assert.ok(/…$/.test(t2.hint), 'le dernier mot reste à retrouver'); assert.equal(t2.aided, true);
   assert.equal(buildActivity(d, alone, 3, () => 0.5, { force: 'type', gate: true, initials: true }).hint, 'Q… n… t… r… n… r…');
   // En séance : premier essai sans cette aide, puis initiales, puis premiers mots, puis plus de rattrapage.
@@ -2510,12 +2510,20 @@ t('unités longues : proverbe toujours écrit, aide graduée (initiales, puis pr
   assert.equal(step.activity.aided, true); assert.equal(step.activity.hint.toLowerCase(), hintOf(step.activity.accepted[0], 'opening').toLowerCase()); assert.notEqual(step.activity.hint.toLowerCase(), step.activity.accepted[0].toLowerCase(), 'l’aide ne donne jamais toute la réponse');
   s.answer(step, false, T0, {});
   assert.equal(s.queue.find(i => i.id === late.id && i.retry), undefined, 'deux rattrapages au plus');
+  // Une réussite aidée n'allonge pas la suite de bonnes réponses (et ne la casse pas).
+  { const P2 = {}; for (const c of d.cards) P2[c.id] = review(review(review(undefined, 'good', T0 - 40 * 86400000), 'good', T0 - 30 * 86400000), 'again', T0 - 20 * 86400000);
+    const s2 = new Session(d, P2, { now: T0, rnd: () => 0.5 }); let st, q = null;
+    for (let i = 0; i < 200 && (st = s2.next(T0)); i++) { if (!st.intro && st.card?.id === late.id && st.activity.accepted && !st.item.retry) { q = st; break; } if (!st.intro && !st.activity.multi) s2.answer(st, true, T0, {}); }
+    s2.answer(q, false, T0, {}); assert.equal(s2.stats.streak, 0);
+    while ((st = s2.next(T0))) { if (st.card?.id === late.id && st.item.retry) break; if (!st.intro && !st.activity.multi) s2.answer(st, true, T0, {}); }
+    const before = s2.stats.streak; assert.equal(st.activity.aided, true); s2.answer(st, true, T0, { assisted: true }); assert.equal(s2.stats.streak, before, 'réussite aidée : la suite ne monte pas'); }
   // Conseil « sans mots pièges » : il ne vise plus un proverbe. Prompt et textes accordés.
   const tip = audit(d).find(x => x.key === 'auNoTraps'); assert.ok(!tip || tip.cards.every(c => kindOf(c, 'fr') !== 'proverbe'));
   for (const l of ['fr', 'en', 'es']) {
     const text = Object.values(buildPrompts({ lang: l, level: 'B1', topic: 'x', count: 20 })).filter(v => typeof v === 'string').join('\n');
     assert.ok(/l'étudiant l'écrit en entier, donc ses phrases d'exemple le montrent dans une situation/.test(text) && /Une fiche "expression", "proverbe" ou "mot \+ préposition" n'a pas de mots pièges/.test(text), 'prompt ' + l);
-    for (const k of ['literalTag', 'qTypeExpr', 'qTypeProverb', 'qClozeLong']) assert.ok(STR_FU[l][k], l + ' ' + k); assert.equal(STR_FU[l].rulesText[7][1].split('\n').length, 5, l + ' : une ligne de plus dans « Les erreurs »');
+    for (const k of ['literalTag', 'qTypeExpr', 'qTypeProverb', 'qClozeLong', 'aidInitials', 'aidOpening']) assert.ok(STR_FU[l][k], l + ' ' + k);
+    assert.ok(/pour une expression ou un proverbe, elle n'en reprend aucun mot plein/.test(text), 'définition ' + l); assert.equal(STR_FU[l].rulesText[7][1].split('\n').length, 5, l + ' : une ligne de plus dans « Les erreurs »');
   }
   assert.equal(STR_FU.fr.literalTag.replace(/[  ]/g, ' '), 'Mot à mot');
 });

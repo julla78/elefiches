@@ -992,6 +992,7 @@ const ERR = { 'too-many': 'errMany', 'zip-big': 'errBig', zip: 'errEmpty', 'anki
 let importing = false;      // un import à la fois : deux dépôts rapprochés ne se mélangent pas
 async function importPacket({ files = [], text = '', name = '', lang = 'fr', level = '', home = false, days = 0, seen = false }) {
   if (importing) return; importing = true;
+  const from = S.view || 'home', moved = () => (S.view || 'home') !== from;      // l'écran d'où l'import est parti
   try {
     files = files.map(f => ({ name: f.name, blob: f }));
     const budget = { left: 250e6 };                 // place totale pour tout ce qui se décompresse pendant cet import
@@ -1058,11 +1059,11 @@ async function importPacket({ files = [], text = '', name = '', lang = 'fr', lev
     // L'étudiant lit une seule phrase (décision du 3 décembre) ; l'enseignant lit le compte, et ce qui a été écarté par le contrôle.
     S.notice = home && !TEACHER ? { text: t('importedHome') } : { text: t('imported', deck.name, deck.cards.length, deck.skipped) + fromFile + (lost ? ' ' + t('importedLost', lost) : ''), sort: sortNotice(deck) };
     const toCheck = S.sheets.length || S.loose.length || deck.cards.some(c => c.image || c.sheet);   // toute image se vérifie d'un coup d'œil
-    S.imgId = deck.id; if (S.view !== 'session' && S.view !== 'done') S.view = toCheck && !home ? 'images' : 'home';      // une séance commencée pendant un long import n'est pas interrompue
+    S.imgId = deck.id; if (!moved()) S.view = toCheck && !home ? 'images' : 'home';      // un autre écran ouvert pendant un long import (séance, jeu, plan) n'est pas remplacé
   } catch (e) {
     S.notice = { bad: true, text: t(ERR[e.message] || 'errEmpty') };
   } finally { importing = false; }
-  if (S.view === 'session' || S.view === 'done') return;      // une séance commencée pendant un long import n'est pas interrompue
+  if (moved() && !['home', 'images', 'teacher'].includes(S.view || 'home')) return;      // l'écran ouvert entre-temps reste tel quel ; le message attend le retour à l'accueil
   window.scrollTo?.(0, 0); render();
 }
 
@@ -1083,20 +1084,26 @@ function nthPerm(arr, n) {
 async function cutSheets(deck, sheets) {
   // Une planche est lue comme toute image : sa taille est vérifiée AVANT le décodage (60 millions de points par planche,
   // 600 millions pour l'ensemble, soixante planches au plus) ; une planche hors bornes ou illisible est ignorée.
-  const room = { left: 600e6 }, bmps = [], G = gridOf(deck.grid); let n = 0;
-  for (const f of sheets.slice(0, 60)) {
-    const u = URL.createObjectURL(f.blob); let bmp = null;
+  // Une seule planche décodée à la fois, rendue aussitôt découpée (relecture de sécurité du 3 décembre 2026 : dix grandes planches
+  // gardées ensemble pesaient plus de deux gigaoctets) ; une planche qu'aucune fiche ne demande n'est jamais décodée.
+  const room = { left: 600e6 }, G = gridOf(deck.grid), list = sheets.slice(0, 60); let n = 0;
+  const jobs = deck.cards.flatMap(c => [[c, 'sheet', 'image'], [c, 'sheet2', 'image2']])      // « sheet2 » : la case de la seconde forme
+    .map(([c, from, to]) => { const m = (c[from] || '').match(/^P(\d+)-(\d+)$/i); return m ? { c, to, sheet: m[1] - 1, cell: +m[2] } : null; })
+    .filter(j => j && j.cell >= 1 && j.cell <= G.n && j.sheet >= 0 && j.sheet < list.length);
+  for (let i = 0; i < list.length; i++) {
+    const mine = jobs.filter(j => j.sheet === i); if (!mine.length) continue;
+    const u = URL.createObjectURL(list[i].blob); let bmp = null;
     try { const im = await loadImage(u), w = im.naturalWidth, h = im.naturalHeight; if (w > 0 && h > 0 && w * h <= 60e6 && (room.left -= w * h) >= 0) bmp = await createImageBitmap(im); } catch { /* planche illisible */ } finally { URL.revokeObjectURL(u); }
-    bmps.push(bmp);
-  }
-  for (const [c, from, to] of deck.cards.flatMap(c => [[c, 'sheet', 'image'], [c, 'sheet2', 'image2']])) {      // « sheet2 » : la case de la seconde forme
-    const m = (c[from] || '').match(/^P(\d+)-(\d+)$/i), bmp = m && bmps[m[1] - 1], cell = m ? +m[2] : 0;
-    if (!bmp || cell < 1 || cell > G.n) continue;
-    const w = bmp.width / G.cols, h = bmp.height / G.rows, edge = 0.04, k = Math.min(1, 480 / Math.max(w, h)), cv = document.createElement('canvas');
-    cv.width = Math.round(w * (1 - 2 * edge) * k); cv.height = Math.round(h * (1 - 2 * edge) * k);
-    cv.getContext('2d').drawImage(bmp, ((cell - 1) % G.cols + edge) * w, (Math.floor((cell - 1) / G.cols) + edge) * h, w * (1 - 2 * edge), h * (1 - 2 * edge), 0, 0, cv.width, cv.height);
-    if (cv.width < 1 || cv.height < 1) continue;      // planche trop petite pour sa grille : pas d'image vide
-    const cut = safeUrl(canvasToDataURL(cv)); if (cut) { c[to] = cut; n++; }
+    if (!bmp) continue;
+    try {
+      for (const { c, to, cell } of mine) {
+        const w = bmp.width / G.cols, h = bmp.height / G.rows, edge = 0.04, k = Math.min(1, 480 / Math.max(w, h)), cv = document.createElement('canvas');
+        cv.width = Math.round(w * (1 - 2 * edge) * k); cv.height = Math.round(h * (1 - 2 * edge) * k);
+        if (cv.width < 1 || cv.height < 1) continue;      // planche trop petite pour sa grille : pas d'image vide
+        cv.getContext('2d').drawImage(bmp, ((cell - 1) % G.cols + edge) * w, (Math.floor((cell - 1) / G.cols) + edge) * h, w * (1 - 2 * edge), h * (1 - 2 * edge), 0, 0, cv.width, cv.height);
+        const cut = safeUrl(canvasToDataURL(cv)); if (cut) { c[to] = cut; n++; }
+      }
+    } finally { bmp.close?.(); }
   }
   return n;
 }
@@ -1775,7 +1782,7 @@ function introView(card, lang, ex = 0) {
   const shown = card.examples[Number.isInteger(ex) ? ex : 0] ?? card.examples[0];      // la première phrase, sauf fuite vers un mot attendu (session.js)
   return `<div class="card study intro" style="--th:${hue(card.theme)}">
     <p class="kicker">${t('newCard')}</p>
-    ${duo(card, lang)}${literal(card) ? `<p class="literal">${t('literalTag')}</p>` : ''}
+    ${duo(card, lang)}${literal(card) ? `<p class="literal" aria-hidden="true">${t('literalTag')}</p>` : ''}
     <h2 class="word" lang="${lang}">${esc(card.word)} ${listenBtn(card)}</h2>
     ${card.ipa ? `<p class="ipa">${esc(card.ipa)}</p>` : ''}
     ${chips(card)}
@@ -1807,8 +1814,9 @@ function activityView(step, lang) {
   const gate = () => `<div class="gate"><p>${t('gateWord')}</p>
     <div class="row"><button class="primary" data-action="reveal" autofocus>${t('reveal')}</button>${skip}</div></div>`;
   const choice = () => (a.gated && !S.gate && !fb ? gate() : options());
-  // veil : image littérale, cachée tant que la réponse n'est pas donnée (qIllus, qPic : les images d'une question).
-  const veil = literal(card) && !fb, qIllus = () => (veil ? '' : illus(card, a)), qPic = () => (veil ? '' : pic(card, a));
+  // veil : image littérale, jamais dans le corps d'une question (qIllus, qPic : les images d'une question). Après la réponse,
+  // elle revient dans la fiche du retour seulement : la remontrer aussi ici ferait sauter l'écran de la hauteur de l'image.
+  const veil = literal(card), qIllus = () => (veil ? '' : illus(card, a)), qPic = () => (veil ? '' : pic(card, a));
   const hint = `<div class="hint"><span class="tag">${t('hint')}</span>${face(card, a) && !veil ? `<img class="hintimg" src="${esc(face(card, a))}" alt="">` : ''}${sense(card, lang, 'hintdef')}</div>`;
   let body;
   if (a.type === 'qcm') body = `<p class="question">${t('qMeaning')}</p><h2 class="word" lang="${lang}">${esc(card.bare)} ${listenBtn(card)}</h2>${options()}`;
@@ -1860,9 +1868,9 @@ function activityView(step, lang) {
   } else {
     // Réponse courte écrite : un mot ou une expression. L'aide dépend du niveau du paquet ; la forme exacte est exigée partout (voir judge).
     const typed = `<form class="typed" data-submit="typed">
-      <label>${t('answerLabel')} <input name="answer" maxlength="200" lang="${lang}" ${a.type === 'number' ? 'inputmode="numeric"' : ''} autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" ${fb ? `disabled value="${esc(fb.typed ?? '')}"` : `autofocus value="${esc(L.value || '')}"`}></label>
+      <label>${t('answerLabel')} <input name="answer" maxlength="200" lang="${lang}" ${a.type === 'number' ? 'inputmode="numeric"' : ''} autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" ${a.hint && !fb ? 'aria-describedby="helpline" ' : ''}${fb ? `disabled value="${esc(fb.typed ?? '')}"` : `autofocus value="${esc(L.value || '')}"`}></label>
       ${fb || a.type === 'number' ? '' : keyRow(S.session.deck, lang)}
-      ${a.hint && !fb ? `<p class="helpline"><span class="tag">${t('hintLabel')}</span> <span class="letters" lang="${lang}">${esc(a.hint)}</span></p>` : ''}
+      ${a.hint && !fb ? `<p class="helpline" id="helpline"><span class="tag">${t('hintLabel')}</span> <span>${a.aid ? `<span class="vh">${t(a.aid === 'opening' ? 'aidOpening' : 'aidInitials', String(a.hint).trim().split(/\s+/).length)} </span>` : ''}<span class="letters" lang="${lang}">${esc(a.hint)}</span></span></p>` : ''}
       ${L.again && !fb ? `<p class="again" role="status">${againText(L)}</p>` : ''}
       ${fb ? '' : `<div class="row"><button class="primary">${t('validate')}</button>${skip}</div>`}</form>`;
     if (a.type === 'cloze-type') body = `<p class="question">${t(canBeLiteral(a.kind) ? 'qClozeLong' : 'qClozeType')}</p>${sentence(a.cloze, lang, !!fb)}${hint}${typed}`;
@@ -2490,7 +2498,7 @@ app.addEventListener('click', e => {
   else if (action === 'swap-sheets') {
     const d = S.decks.find(x => x.id === S.imgId), n = S.sheets.length, total = [1, 1, 2, 6, 24, 120][Math.min(n, 5)];
     S.perm = (S.perm + 1) % total;
-    cutSheets(d, nthPerm(S.sheets, S.perm)).then(() => saveDecks()).then(render);
+    cutSheets(d, nthPerm(S.sheets, S.perm)).then(() => saveDecks()).catch(() => {}).then(render);
   }
   else if (action === 'assign-image' && S.loose.length) { const d = S.decks.find(x => x.id === S.imgId); if (!TEACHER || !d || !d.byId[id]) return; const img = safeUrl(S.loose.shift()); if (!img) return render(); d.byId[id].image = img; saveDecks(); render(); }
   else if (action === 'skip-image') { S.loose.shift(); render(); }
@@ -2557,7 +2565,7 @@ app.addEventListener('change', e => {
   if (e.target.dataset.grid) {                 // grille des planches : colonnes ou rangées
     const d = S.decks.find(x => x.id === S.imgId), G = gridOf(d.grid);
     G[e.target.dataset.grid] = +e.target.value; d.grid = `${G.cols}x${G.rows}`;
-    (S.sheets.length ? cutSheets(d, nthPerm(S.sheets, S.perm)) : Promise.resolve()).then(() => saveDecks()).then(render);
+    (S.sheets.length ? cutSheets(d, nthPerm(S.sheets, S.perm)) : Promise.resolve()).then(() => saveDecks()).catch(() => {}).then(render);
   }
 });
 app.addEventListener('input', e => {
