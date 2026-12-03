@@ -1,4 +1,4 @@
-// Éléfiches — comparaison des réponses et fabrication des phrases à trous.
+// Pachynapse — comparaison des réponses et fabrication des phrases à trous.
 // Aucune dépendance : ce module est testé seul dans tests/engine.test.mjs.
 
 // Même nettoyage que norm, mais la casse est gardée : elle sert à dire si un accent manque sur une majuscule.

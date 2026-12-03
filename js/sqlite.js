@@ -1,4 +1,4 @@
-// Éléfiches — lecture d'une base SQLite, sans bibliothèque : juste ce qu'il faut pour ouvrir un paquet Anki (.apkg).
+// Pachynapse — lecture d'une base SQLite, sans bibliothèque : juste ce qu'il faut pour ouvrir un paquet Anki (.apkg).
 // On lit des tables entières, ligne par ligne ; aucune requête, aucun index.
 export function openSqlite(buffer) {
   const u8 = new Uint8Array(buffer), dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);

@@ -1,4 +1,4 @@
-// Éléfiches — typographie française des textes de l'interface.
+// Pachynapse — typographie française des textes de l'interface.
 // Aucune dépendance : ce module est testé seul dans tests/engine.test.mjs.
 //
 // En français, « : », « ; », « ! », « ? » et les guillemets demandent une espace insécable : sans elle, le signe peut se retrouver

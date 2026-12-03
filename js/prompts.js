@@ -1,4 +1,4 @@
-// Éléfiches — prompts que l'enseignant copie dans une IA (ChatGPT, Gemini, Claude…) pour faire fabriquer un paquet.
+// Pachynapse — prompts que l'enseignant copie dans une IA (ChatGPT, Gemini, Claude…) pour faire fabriquer un paquet.
 // Ils sont écrits en français : les enseignants qui utilisent l'application sont francophones.
 import { WRITING, LIMITS } from './levels.js';
 
@@ -58,7 +58,7 @@ export function buildPrompts({ lang = 'fr', level = 'A2', topic = '', count = 20
   const SOLO_AGAIN = `(Rappel : demande autonome. Aucun référentiel, cahier des charges, méthode ni skill propres à ce compte ; seulement les consignes de cette conversation.)`;
   const head = `${SOLO}
 
-Tu es enseignant ${de}${target} langue étrangère à l'université et concepteur de tests de langue. Crée un paquet de ${n} fiches de vocabulaire pour l'application Éléfiches.
+Tu es enseignant ${de}${target} langue étrangère à l'université et concepteur de tests de langue. Crée un paquet de ${n} fiches de vocabulaire pour l'application Pachynapse.
 
 PUBLIC
 Étudiants d'université, jeunes adultes, francophones ou vivant en France. Niveau ${level} du CECRL.
@@ -175,9 +175,9 @@ Puis ARRÊTE-TOI et attends ma réponse. Ne passe pas à l'étape 2 sans mon acc
   }[lang] || { yes: '« sur », « sous », « entre », « à côté de »', no: '« de », « pour », « malgré »', pair: '« sur » et « au-dessus de »' };
   const placeYes = ` Deux cas font exception. Un mot de lieu qui dit une position (${PLACE.yes}) a une image, une scène de position (voir IMAGES) ; les autres mots grammaticaux (${PLACE.no}) n'en ont pas. Une expression au sens imagé ou un proverbe peut avoir une image : le dessin de son sens littéral (voir "literal").`;
   const placeScene = `\nMots de lieu (${PLACE.yes}) : dessine une scène de position, seule exception à « un seul dessin ». Deux éléments, pas plus : celui que l'on situe (un petit éléphant, par exemple), d'une couleur qui ressort, et son repère (une pierre, une boîte ; deux repères pour « entre »). Garde le MÊME personnage et le MÊME repère pour toutes ces fiches : seule la position change, pour que l'étudiant puisse comparer les images. La différence entre deux mots proches doit se voir sur le dessin${PLACE.pair ? ` : pour ${PLACE.pair}, le contact d'un côté, un espace net de l'autre` : ''}. Pour « devant » et « derrière », choisis un repère dont l'avant se reconnaît (une maison et sa porte). Ni flèche, ni texte. Si la position ne se montre pas sans ambiguïté dans cette langue, ne mets pas d'image.`;
-  // Le style des images est celui d'Éléfiches : il décrit les dessins du paquet de démonstration « Au café » (DEMO_IMAGES,
+  // Le style des images est celui de Pachynapse : il décrit les dessins du paquet de démonstration « Au café » (DEMO_IMAGES,
   // dans deck.js) et l'éléphanteau de l'accueil. Décision du 29 novembre 2026 : le même style doux pour tous les paquets.
-  const imgStyle = `Style d'Éléfiches, identique pour toutes les images : dessin à plat, doux et simple. Formes pleines et arrondies, sans contour noir, sans dégradé, sans texture, sans relief. Un seul sujet, centré, posé sur une petite ombre ovale. Fond uni pastel aux coins arrondis (pêche clair, vert d'eau, bleu pâle ou lilas clair) ; l'ombre a la couleur du fond, en un peu plus foncé. Trois ou quatre couleurs par image : du blanc et des tons chauds et doux (beige, caramel, brun, vert sauge, rose poudré), jamais de couleur vive. Un animal ou une personne : formes rondes, petit œil noir, joue rose, air calme ; quand plusieurs personnes apparaissent dans le paquet, varie les âges, les couleurs de peau et les silhouettes. Rien de violent ni d'effrayant. N'imite le style d'aucune marque ni d'aucune application connue.`;
+  const imgStyle = `Style de Pachynapse, identique pour toutes les images : dessin à plat, doux et simple. Formes pleines et arrondies, sans contour noir, sans dégradé, sans texture, sans relief. Un seul sujet, centré, posé sur une petite ombre ovale. Fond uni pastel aux coins arrondis (pêche clair, vert d'eau, bleu pâle ou lilas clair) ; l'ombre a la couleur du fond, en un peu plus foncé. Trois ou quatre couleurs par image : du blanc et des tons chauds et doux (beige, caramel, brun, vert sauge, rose poudré), jamais de couleur vive. Un animal ou une personne : formes rondes, petit œil noir, joue rose, air calme ; quand plusieurs personnes apparaissent dans le paquet, varie les âges, les couleurs de peau et les silhouettes. Rien de violent ni d'effrayant. N'imite le style d'aucune marque ni d'aucune application connue.`;
   const drawable = `si le mot désigne un objet, un lieu, une personne ou une action que l'on reconnaît sur un dessin sans légende`;
   // Image par forme (décision du 29 novembre 2026) : deux dessins pour un nom de personne à deux formes, un par forme. Personnes
   // seulement : le féminin d'un adjectif est un accord, il ne désigne personne ; les animaux n'en ont pas besoin.

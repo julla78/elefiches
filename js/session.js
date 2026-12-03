@@ -1,4 +1,4 @@
-// Éléfiches — déroulement d'une session : quelles fiches, dans quel ordre, sous quelle forme.
+// Pachynapse — déroulement d'une session : quelles fiches, dans quel ordre, sous quelle forme.
 // Les questions se répondent par un choix ou par une réponse courte écrite (un mot ou une expression).
 import { review, isNew, isDue, boxOf, HERD_BOX, known } from './scheduler.js';
 import { check, variants, articleOf, visible, unheld, norm, noAcc, noArt } from './match.js';

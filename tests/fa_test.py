@@ -3,7 +3,8 @@
 #   1. Enseignant : un paquet reçu d'une IA porte des notes à confirmer (alerte du contrôle du paquet, avec son action) ; l'encart
 #      « Faux ami et mots à ne pas confondre » de « Modifier la fiche », un bloc par langue, « Ajouter une langue » ; deux sens
 #      à écrire quand les deux mots ont parfois le même sens ; enregistrer confirme ; un bloc incomplet n'est pas perdu sans message.
-#   2. Étudiant : « Autres langues que je parle », demandé une fois au début du paquet, avec les seules langues du paquet ;
+#   2. Étudiant : « Autres langues que je parle », demandé une fois au début du paquet, avec les langues du paquet (et, depuis le
+#      3 décembre, l'anglais, l'espagnol et le français, sauf la langue étudiée) ;
 #      la ligne « En anglais, « actually » se traduit par « en fait ». » à la découverte et dans le retour après une erreur,
 #      jamais pendant une question, jamais les mots « faux ami » ; seulement les langues cochées ; le réglage se change.
 #   3. Un autre paquet ne redemande que les langues nouvelles ; le mot qui ressemble n'est jamais une proposition.
@@ -137,7 +138,7 @@ with sync_playwright() as p:
     page.goto('about:blank'); page.goto(url); page.wait_for_selector('.deck')
     assert page.evaluate(f"{S}.langs.length + {S}.langsAsked.length") == 0
     did = page.evaluate(f"{deck(page, N)}.id"); page.click(f'[data-action=start][data-id="{did}"]'); page.wait_for_selector('[data-action=lang-go]')
-    assert flat(page.inner_text('#app h1')) == 'Autres langues que je parle' and flat(page.inner_text('#app .banner.say')) == 'Touche tes langues. Elles aident à comparer les mots.'
+    assert flat(page.inner_text('#app h1')) == 'Autres langues que je parle' and flat(page.inner_text('#app .banner.say')) == 'Elles aident à comparer les mots.'
     assert [flat(x) for x in page.locator('[data-action=lang-pick]').all_inner_texts()] == ['English', 'Español'], 'chaque langue dans la langue elle-même (décision du 3 décembre)'
     assert page.eval_on_selector_all('[data-action=lang-pick]', 'els => els.map(e => e.lang)') == ['en', 'es']
     assert flat(page.inner_text('[data-action=lang-none]')) == 'Autre' and page.get_attribute('[data-action=lang-none]', 'aria-pressed') == 'false'
@@ -296,11 +297,11 @@ with sync_playwright() as p:
     page.goto('about:blank'); page.goto(url); page.wait_for_selector('.deck')
     page.evaluate(f"{S}.langsAsked = Array.from({{ length: 20 }}, (_, i) => 'vue ' + 'abcdefghijklmnopqrst'[i])")      # la liste des langues déjà vues est pleine
     did = page.evaluate(f"{deck(page, 'Trop de langues (A2)')}.id"); page.click(f'[data-action=start][data-id="{did}"]'); page.wait_for_selector('[data-action=lang-go]')
-    assert page.locator('[data-action=lang-pick]').count() == 8, 'huit langues demandées au plus par paquet'
+    assert page.locator('[data-action=lang-pick]').count() == 10 and page.locator('[data-action=lang-pick]').all_inner_texts()[:2] == ['English', 'Español'], 'huit langues du paquet au plus, après l\'anglais et l\'espagnol, toujours proposés (3 décembre)'
     assert page.evaluate("document.activeElement && document.activeElement.tagName") == 'H1', 'le titre reçoit le focus'
     page.click('[data-action=lang-go]'); until(page, f"!!{S}.session && !!window.__elefiches.step")
     assert page.locator('[data-action=lang-go]').count() == 0, 'la séance s\'ouvre : la question n\'est pas reposée'
-    asked = page.evaluate(f"{S}.langsAsked"); assert len(asked) == 28 and asked[-8:] == L25[:8], asked
+    asked = page.evaluate(f"{S}.langsAsked"); assert len(asked) == 30 and asked[-10:] == ['en', 'es'] + L25[:8], asked
     assert len(page.evaluate(f"{deck(page, 'Trop de langues (A2)')}.cards.filter(c => c.falseFriend)")) == 25, 'rien n\'est retiré du paquet'
     page.wait_for_timeout(500); page.goto('about:blank'); page.goto(url); page.wait_for_selector('.deck')
     page.click(f'[data-action=start][data-id="{did}"]'); until(page, f"!!{S}.session && !!window.__elefiches.step")

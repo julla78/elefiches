@@ -486,10 +486,10 @@ t('sauvegarde : aller-retour, et l’état le plus récent l’emporte', async (
 
 t('rappel : rendez-vous répété avec alarme, au format des agendas', async () => {
   const { buildICS } = await import('../js/remind.js');
-  const ics = buildICS({ time: '18:30', days: 'three', url: 'https://exemple.test/elefiches/', title: 'Éléfiches : 5 minutes, promis', note: 'Ouvre Éléfiches.', now: new Date(2026, 10, 24, 20, 0) });   // un mardi soir
+  const ics = buildICS({ time: '18:30', days: 'three', url: 'https://exemple.test/elefiches/', title: 'Pachynapse : 5 minutes, promis', note: 'Ouvre Pachynapse.', now: new Date(2026, 10, 24, 20, 0) });   // un mardi soir
   assert.ok(ics.startsWith('BEGIN:VCALENDAR\r\n') && ics.endsWith('END:VCALENDAR\r\n'));
   assert.ok(ics.includes('RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR')); assert.ok(ics.includes('DTSTART:20261125T183000'), 'premier rappel le mercredi suivant');
-  assert.ok(ics.includes('BEGIN:VALARM') && ics.includes('TRIGGER:PT0M')); assert.ok(ics.includes('SUMMARY:Éléfiches : 5 minutes\\, promis'), 'virgule protégée');
+  assert.ok(ics.includes('BEGIN:VALARM') && ics.includes('TRIGGER:PT0M')); assert.ok(ics.includes('SUMMARY:Pachynapse : 5 minutes\\, promis'), 'virgule protégée');
   assert.ok(ics.split('\r\n').every(l => new TextEncoder().encode(l).length <= 75), 'aucune ligne de plus de 75 octets');
   assert.ok(buildICS({ time: 'n’importe quoi', now: new Date(2026, 0, 1, 9, 0) }).includes('DTSTART:20260101T180000'));
   assert.ok(buildICS({ days: 'daily' }).includes('RRULE:FREQ=DAILY'));
@@ -1961,7 +1961,7 @@ t('catégories : types de fiches, mots d’attente jamais exigés, auxiliaires',
   for (const [l, yes, no] of [['fr', '« sur », « sous »', '« de », « pour »'], ['en', '« on », « under »', '« of », « for »'], ['es', '« sobre », « debajo de »', '« de », « para »']]) for (const level of ['A1', 'B1']) {
     const txt = Object.values(buildPrompts({ lang: l, level, topic: 'x', words: 'a\nb\nc' })).filter(x => typeof x === 'string').join('\n');
     assert.ok(txt.split('scène de position').length >= 4 && txt.includes(yes) && /MÊME personnage et le MÊME repère/.test(txt) && !/undefined/.test(txt), `mots de lieu : ${l} ${level}`);
-    assert.ok(txt.split('Style d\'Éléfiches').length === 3 && /sans contour noir/.test(txt) && /N'imite le style d'aucune marque/.test(txt) && !/contours simples/.test(txt), `style des images, fichiers et planches : ${l} ${level}`);
+    assert.ok(txt.split('Style de Pachynapse').length === 3 && /sans contour noir/.test(txt) && /N'imite le style d'aucune marque/.test(txt) && !/contours simples/.test(txt), `style des images, fichiers et planches : ${l} ${level}`);
     assert.equal(txt.includes('Deux cas font exception'), level === 'B1', `exceptions dites seulement quand toutes les fiches n'ont pas d'image : ${l} ${level}`);
     assert.ok(!txt.includes('Seule exception :') && txt.split('il montre ce que disent les mots').length === 2 && /ne se reconnaît presque jamais sans légende/.test(txt) && !/demande ce dessin/.test(txt), `image littérale cohérente avec « le sens du mot lui-même » : ${l} ${level}`);
     if (level === 'B1') assert.ok(txt.includes(no), `autres prépositions sans image : ${l}`);
@@ -2401,6 +2401,31 @@ t('faux amis : le mot qui ressemble n’est jamais une proposition d’une quest
   for (let i = 0; i < 30; i++) for (const force of ['qcm', 'qcm-rev', 'listen']) {
     const a = buildActivity(d, d.byId.a, 1, Math.random, { force });
     assert.equal(a.lure, undefined); assert.equal(a.glossed, undefined); assert.ok(!(a.options || []).includes('actuellement'), force);
+  }
+});
+
+t('Pachy : seize animations d’accueil, tirage sans remise, nom nouveau dans les textes (lot « Pachynapse », 3 décembre 2026)', async () => {
+  const { ANIMS, FIRST, durationOf, nextGreeting, pachySVG } = await import('../js/pachy.js'), { STR } = await import('../js/i18n.js');
+  assert.equal(ANIMS.length, 16); assert.equal(new Set(ANIMS.map(a => a.id)).size, 16); assert.equal(FIRST, 'oreilles');
+  for (const a of ANIMS) assert.ok(a.dur >= 1800 && a.dur <= 2200 && typeof a.run === 'function' && durationOf(a.id) === a.dur, a.id);
+  assert.equal(durationOf('inconnue'), 0); assert.equal(durationOf('papillon'), 2200, '« Le papillon » reste à 2,2 secondes (décision du 3 décembre)');
+  // Le sac : seize tirages donnent les seize animations ; au sac suivant, jamais celle qui vient de passer.
+  let st = { last: FIRST, bag: [] }; const seen = [];
+  for (let i = 0; i < 16; i++) { st = nextGreeting(st, () => 0.5); seen.push(st.id); assert.equal(st.bag.length, 15 - i); }
+  assert.equal(new Set(seen).size, 16); assert.notEqual(seen[0], FIRST, 'jamais la même deux fois de suite');
+  for (let k = 0; k < 50; k++) { const nx = nextGreeting({ last: seen[15], bag: [] }); assert.notEqual(nx.id, seen[15]); }
+  // Un sac abîmé ou forgé dans le stockage : relu identifiant par identifiant, sans doublon, sans erreur.
+  const odd = nextGreeting({ last: 7, bag: ['jet', 'jet', 'inconnue', { id: 'x' }, 'bulle'] }); assert.equal(odd.id, 'bulle'); assert.deepEqual(odd.bag, ['jet']);
+  for (const bad of [null, undefined, 'x', 3, [], { bag: 'jet' }, { bag: new Array(5000).fill('jet') }]) { const got = nextGreeting(bad).id; assert.ok(ANIMS.some(a => a.id === got), String(got)); }
+  // Le dessin : celui de l'éléphanteau, avec ses groupes articulés ; aucune donnée extérieure n'y entre.
+  const svg = pachySVG(147, 'idle'); assert.ok(svg.startsWith('<svg class="mascot pachy idle" width="176" height="147"') && svg.includes('aria-hidden="true"'));
+  for (const c of ['p-all', 'p-torso', 'p-hn', 'p-hf', 'p-fn', 'p-ff', 'p-head', 'p-trunk', 'p-shadow', 'e-ear', 'e-eye', 'e-tail']) assert.ok(svg.includes(`class="${c}"`), c);
+  // Les textes : l'ancien nom a disparu, Pachy n'est nommé que dans deux rubriques des règles (plus à l'accueil : décision du 3 décembre).
+  for (const l of ['fr', 'en', 'es']) {
+    const all = JSON.stringify(STR[l]); assert.ok(!/l[ée]fiches/i.test(all), `plus d'ancien nom : ${l}`); assert.ok(all.includes('Pachynapse'));
+    assert.equal(STR[l].meet, undefined, 'accueil : la phrase d’accroche seule, sans phrase sur Pachy'); assert.ok(STR[l].tagline); assert.equal(STR[l].rulesText.filter(([, x]) => /Pachy/.test(x)).length, 2);
+    assert.ok(!/Touche tes langues|Tap your languages|Toca tus lenguas/.test(STR[l].lgLead), 'consigne des langues : une seule phrase');
+    assert.equal(STR[l].fFriendCases.length, 2); assert.ok(STR[l].fFriendHow && STR[l].fFriendSaved);
   }
 });
 

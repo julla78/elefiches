@@ -1,4 +1,4 @@
-// Éléfiches — enregistrement local (IndexedDB), avec repli en mémoire si le navigateur le refuse.
+// Pachynapse — enregistrement local (IndexedDB), avec repli en mémoire si le navigateur le refuse.
 const DB = 'elefiches', STORE = 'kv';
 const mem = new Map();
 let dbp = null, persistent = true;

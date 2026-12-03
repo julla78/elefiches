@@ -1,4 +1,4 @@
-// Éléfiches : plan personnel (décisions du 26 novembre 2026).
+// Pachynapse : plan personnel (décisions du 26 novembre 2026).
 // Un paquet pour lequel l'enseignant a conseillé un nombre de jours reçoit un plan : l'étudiant choisit un pas parmi
 // trois, chacun étant une balance entre minutes par jour et nombre de jours. Le pas du milieu est celui du cours.
 // Rien n'est une date : le plan part du jour où l'étudiant choisit son pas.

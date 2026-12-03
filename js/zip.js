@@ -1,4 +1,4 @@
-// Éléfiches — lecture d'une archive ZIP dans le navigateur, sans bibliothèque.
+// Pachynapse — lecture d'une archive ZIP dans le navigateur, sans bibliothèque.
 // Sert à importer en un seul fichier un paquet et ses images (formats « stocké » et « deflate »).
 const TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml', mp3: 'audio/mpeg', m4a: 'audio/mp4', ogg: 'audio/ogg', wav: 'audio/wav', webm: 'audio/webm' };
 export const typeOf = name => { const ext = (String(name).match(/\.(\w+)$/) || [])[1]?.toLowerCase(); return ext && Object.hasOwn(TYPES, ext) ? TYPES[ext] : ''; };

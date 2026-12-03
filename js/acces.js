@@ -1,4 +1,4 @@
-// Éléfiches — code d'accès à l'espace enseignant.
+// Pachynapse — code d'accès à l'espace enseignant.
 //
 // Les étudiants reçoivent le lien de l'espace étudiant (index.html) ; l'espace enseignant (enseignant.html) demande un
 // code, donné sur demande par la personne responsable du site. Le code lui-même n'est écrit nulle part : seule son

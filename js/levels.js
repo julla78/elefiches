@@ -1,4 +1,4 @@
-// Éléfiches — ce que le niveau du CECRL règle dans l'application et dans les prompts.
+// Pachynapse — ce que le niveau du CECRL règle dans l'application et dans les prompts.
 // Les réglages d'exercice s'appuient sur les échelles « Maîtrise de l'orthographe », « Étendue du vocabulaire »
 // et « Correction grammaticale » du Volume complémentaire du CECRL (2020). Les longueurs de phrase sont une
 // traduction pratique de ces descripteurs : le CECRL ne donne aucun nombre de mots.

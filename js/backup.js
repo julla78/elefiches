@@ -1,4 +1,4 @@
-// Éléfiches — sauvegarde de la progression dans un fichier, et restauration.
+// Pachynapse — sauvegarde de la progression dans un fichier, et restauration.
 // La progression vit dans le navigateur. Un fichier de sauvegarde la protège d'un changement d'appareil, d'un nettoyage
 // des données de navigation, et de Safari, qui efface les données d'un site resté sept jours sans visite s'il n'est pas
 // installé sur l'écran d'accueil.

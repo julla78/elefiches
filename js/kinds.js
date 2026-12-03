@@ -1,4 +1,4 @@
-// Éléfiches — catégories des fiches : classes de mots et types d'unités de plusieurs mots.
+// Pachynapse — catégories des fiches : classes de mots et types d'unités de plusieurs mots.
 // Aucune dépendance : ce module est testé seul dans tests/engine.test.mjs.
 //
 // La catégorie d'une fiche est celle que le paquet ou l'enseignant a donnée, et rien d'autre : l'application ne devine

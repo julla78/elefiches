@@ -1,4 +1,4 @@
-// Éléfiches — planification des révisions.
+// Pachynapse — planification des révisions.
 // FSRS (bibliothèque ts-fsrs, licence MIT) décide du moment ; les cinq boîtes décident de la forme de l'activité.
 import { fsrs, generatorParameters, createEmptyCard, Rating } from '../vendor/ts-fsrs.js';
 

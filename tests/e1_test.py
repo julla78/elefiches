@@ -166,7 +166,7 @@ with sync_playwright() as p:
     # ---- 5. Règles du jeu.
     page.click('[data-action=rules]'); page.wait_for_selector('.rulelist')
     rules = page.inner_text('#app')
-    assert 'dix mots' not in rules and 'dizaine de mots' in rules and 'Quand tu les as tous découverts' in rules and 'La trompe avance à chaque réponse' in rules
+    assert 'dix mots' not in rules and 'dizaine de mots' in rules and 'Quand tu les as tous découverts' in rules and 'La trompe de Pachy avance à chaque réponse' in rules
     assert 'regarde bien la fiche' in rules and 'session' not in rules.lower()
     assert gap_under_title(page) == 16, ('le titre ne touche plus le premier encart', gap_under_title(page))
     gaps = page.evaluate("[...document.querySelectorAll('.card > h2')].map(h => Math.round(h.nextElementSibling.getBoundingClientRect().top - h.getBoundingClientRect().bottom))"); assert gaps and min(gaps) >= 8, ('dans un encart, le titre ne touche pas le texte', gaps)

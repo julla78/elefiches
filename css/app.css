@@ -1,4 +1,4 @@
-/* Éléfiches — feuille de style. Couleurs principales en variables pour faciliter une future charte. */
+/* Pachynapse — feuille de style. Couleurs principales en variables pour faciliter une future charte. */
 /* Nunito (SIL Open Font License 1.1, voir fonts/LICENCE-Nunito.txt) : servie par l'appli elle-même, jamais par un autre site. */
 @font-face { font-family: 'Nunito'; font-style: normal; font-weight: 200 1000; font-display: swap; src: url('../fonts/nunito-latin-ext.woff2') format('woff2-variations');
   unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
@@ -81,6 +81,8 @@ details.ffnote > summary::-webkit-details-marker { display: none; }
 details.ffnote > summary .ffico { width: 24px; height: 24px; margin: 0; }
 details.ffnote > p { margin: 6px 0 0; }
 .ffico { width: 1.25em; height: 1.25em; vertical-align: -.24em; color: var(--soft-ink); margin-right: 2px; }
+/* Mode d'emploi de l'encart « Faux ami et mots à ne pas confondre » : une phrase, deux cas numérotés, une phrase. */
+.ffhow { margin: 0; font-size: .92rem; line-height: 1.5; color: var(--ink); } ol.ffhow { padding-left: 1.3em; display: grid; gap: 4px; margin: 4px 0; }
 .ffblock { display: grid; gap: 10px; }
 .ffblock + .ffblock { border-top: 2px solid var(--line); padding-top: 12px; margin-top: 4px; }
 .ffblock[hidden], .ffparts[hidden], [data-fftotal][hidden], [data-ffother][hidden] { display: none; }
@@ -217,8 +219,9 @@ legend { font-weight: 700; padding: 0 6px; font-size: .92rem; }
 @keyframes blink { 0%, 95%, 100% { transform: scaleY(1); } 97.5% { transform: scaleY(.1); } }
 /* Joie : petit saut, trompe levée, oreilles qui battent. */
 .joy, .hop .mascot { animation: hop .7s ease-out 2; transform-origin: 50% 90%; }
-.joy .e-trunk, .hop .e-trunk { animation: toot 1.4s ease-in-out 1; } .joy .e-ear, .hop .e-ear { animation: flapfast .35s ease-in-out 4; }
-@keyframes toot { 0%, 100% { transform: rotate(0); } 25%, 70% { transform: rotate(-78deg); } 47% { transform: rotate(-64deg); } }
+.joy .e-trunk, .hop .e-trunk { animation: toot 1.9s ease-in-out 1; } .joy .e-ear, .hop .e-ear { animation: flapfast .35s ease-in-out 4; }
+/* La trompe de joie : le geste du « jet de joie » de l'accueil de Pachy (un élan, la trompe enroulée vers le haut, deux battements). */
+@keyframes toot { 0%, 100% { transform: rotate(0); } 10% { transform: rotate(14deg); } 27%, 58% { transform: rotate(-150deg); } 44%, 76% { transform: rotate(-125deg); } }
 @keyframes flapfast { 0%, 100% { transform: scaleX(1); } 50% { transform: scaleX(.68); } }
 /* Erreur : l'éléphant se cache derrière son oreille, puis risque un œil. */
 .oops .e-ear { animation: hide 2.6s ease-in-out forwards; } .oops .e-tail { animation: wag 1.2s ease-in-out 2; }
@@ -390,6 +393,8 @@ label.inline { display: inline-flex; align-items: center; gap: 6px; }
 .top h1 { position: relative; display: inline-block; margin: 0; font-size: clamp(1.9rem, 9.2vw, 2.25rem); line-height: 1.05; font-weight: 800; letter-spacing: -.01em; color: #3a332b; white-space: nowrap; }
 .top h1 .edition { position: absolute; left: 100%; top: 1px; margin-left: 3px; font-size: .58em; line-height: 1; color: var(--brand-text); letter-spacing: 0; }
 .top .tagline { margin: 0; max-width: 16.5rem; color: #62584a; font-size: 1.03rem; line-height: 1.35; font-weight: 600; }
+/* Accessoires des animations d'accueil de Pachy (étoiles, cœurs, poussière) et son ombre : ils tournent et grandissent autour de leur centre. */
+.pachy .fx path, .pachy .fx circle, .pachy .fx .bf, .pachy .p-shadow { transform-box: fill-box; transform-origin: 50% 50%; }
 .top .rulesbtn { flex: none; flex-direction: row; gap: 7px; margin: 8px 0 0; min-height: 44px; min-width: 0; padding: 0 15px 0 11px; border: 1.5px solid var(--brand-line); border-radius: 999px; background: #fffaf0; color: var(--brand-text); font-size: .97rem; font-weight: 800; white-space: nowrap; }
 .top .rulesbtn svg { width: 19px; height: 19px; }
 .top .savanna { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 36px; pointer-events: none; }

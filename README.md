@@ -1,4 +1,4 @@
-# Éléfiches
+# Pachynapse
 
 Application web pour mémoriser le vocabulaire d'une langue : répétition espacée, activités variées, et un troupeau d'éléphants qui grandit avec la mémoire.
 
@@ -16,7 +16,7 @@ Application web pour mémoriser le vocabulaire d'une langue : répétition espac
 
 ## État
 
-Version 15c, design en cours (lot 1 : accueil et carte du paquet), en cours d'essai. Elle n'a pas encore été essayée avec des étudiants, ni sur tous les téléphones.
+Application en cours de développement et d'essai. Elle n'a pas encore été essayée avec des étudiants, ni sur tous les téléphones.
 
 ## Données personnelles
 

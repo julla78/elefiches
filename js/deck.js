@@ -1,4 +1,4 @@
-// Éléfiches — lecture des paquets de fiches (CSV) et modèle de données.
+// Pachynapse — lecture des paquets de fiches (CSV) et modèle de données.
 import { norm, noAcc, heads, clozes, unmark, unheld, mentionFinder } from './match.js';
 import { kindOf, takesHolder, kindAllowed, choosable, KIND_GROUPS } from './kinds.js';
 import { LIMITS } from './levels.js';
@@ -564,10 +564,10 @@ export function serialize(deck) {
   };
 }
 
-// Paquet complet (avec images et sons intégrés) : format d'échange .json d'Éléfiches.
+// Paquet complet (avec images et sons intégrés) : format d'échange .json de Pachynapse.
 export function deckToJSON(deck) {
   // Le doute noté sur une fiche est une note de travail de l'enseignant : il reste dans son navigateur, pas dans le fichier donné aux étudiants.
-  // Il en va de même des colonnes qu'Éléfiches n'a pas reconnues dans un tableur (« Notes perso », « Commentaires ») :
+  // Il en va de même des colonnes que Pachynapse n'a pas reconnues dans un tableur (« Notes perso », « Commentaires ») :
   // elles ne s'affichent nulle part, et leur contenu peut être personnel. Ni ces colonnes (extra) ni la liste des
   // noms de colonnes du tableur (fields, que rien ne relit : elle dirait encore « Notes perso » ou « Doute ») ne
   // partent dans le fichier (décision du 26 novembre 2026).
@@ -615,7 +615,7 @@ export function deckFromJSON(text, name, level, confirmed = false) {
   return prepare({ id: 'd' + hash(norm(nm)), name: nm, lang: str(d.lang) || 'fr', level: LEVELS.includes(level) ? level : str(d.level).toUpperCase(), grid: str(d.grid), days: d.days ?? d.jours, seen: d.seen === true || d.vus === true, cards, skipped: d.cards.length - cards.length, fields: d.fields || [] });
 }
 
-// Paquet de démonstration, écrit pour Éléfiches.
+// Paquet de démonstration, écrit pour Pachynapse.
 export const DEMO_CSV = `Word;Definition;Example 1;Example 2;Category;Family;Situation;Distracteurs;Nature;Genre
 Un café;Boisson chaude et noire, préparée avec des grains torréfiés.;Je prends un café le matin.;Elle boit son café sans sucre.;Au café · Registre courant;;Le matin, tu as besoin de te réveiller avant le cours.;lait|chocolat;nom;m
 Un thé;Boisson chaude préparée avec des feuilles infusées dans l'eau.;Il commande un thé au citron.;Nous buvons du thé l'après-midi.;Au café · Registre courant;;Ton ami n'aime pas le café. Que fait-il ?;sirop|gâteau;nom;m
@@ -634,7 +634,7 @@ Avoir chaud;Sentir que la température est trop élevée.;J'ai trop chaud au sol
 Une terrasse;Partie d'un café dehors, avec des tables.;Nous nous installons en terrasse.;La terrasse est pleine en été.;Au café · Registre courant;;Il fait beau et vous voulez boire un verre dehors.;cuisine|ville;nom;f
 `;
 
-// Illustrations du paquet de démonstration, dessinées pour Éléfiches.
+// Illustrations du paquet de démonstration, dessinées pour Pachynapse.
 const svg = body => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 140">${body}</svg>`);
 export const DEMO_IMAGES = {
   'Un café': svg('<rect width="200" height="140" rx="16" fill="#fdebd8"/><ellipse cx="96" cy="112" rx="62" ry="10" fill="#e9c9a6"/><path d="M52 52h88v26a36 36 0 0 1-36 36H88a36 36 0 0 1-36-36z" fill="#fff"/><path d="M140 60h10a14 14 0 0 1 0 28h-12" fill="none" stroke="#fff" stroke-width="9"/><ellipse cx="96" cy="53" rx="44" ry="9" fill="#6b4226"/><path d="M80 36c-6-8 6-10 0-20M100 36c-6-8 6-10 0-20M120 36c-6-8 6-10 0-20" fill="none" stroke="#c9a27e" stroke-width="4" stroke-linecap="round"/>'),

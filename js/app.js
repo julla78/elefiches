@@ -1,4 +1,4 @@
-// Éléfiches — interface : accueil, espace enseignant, session, bilan.
+// Pachynapse — interface : accueil, espace enseignant, session, bilan.
 import * as store from './store.js';
 import { deckFromCSV, deckFromJSON, deckFromAnki, mergeDecks, audit, REGISTERS, safeKey, deckToJSON, looksJSON, levelIn, prepare, serialize, hash, demoDeck, MODELS, safeUrl, LEVELS, PLAN_DAYS, adviseDays, normFriends, friendReady, FRIEND_MAX, friendLang, deckLangs } from './deck.js';
 import { summary, boxOf, dueInDays, isNew, isDue, stageOf, HERD_BOX, shiftProgress, nextDueIn } from './scheduler.js';
@@ -12,6 +12,7 @@ import { buildICS, WEEK, remDays, toggleDay } from './remind.js';
 import { makeBackup, readBackup, mergeProgress, cleanProgress, countReplaced, countAdded, countLate } from './backup.js';
 import { ACCESS, MIN_CODE, validAccess, makeAccess, checkAccess } from './acces.js';
 import { STR, LANG_NAMES } from './i18n.js';
+import { pachySVG, play as pachyPlay, stop as pachyStop, nextGreeting, durationOf, reduced, FIRST } from './pachy.js';
 import { PACES, DAY, EXTRA_MIN, paceDays, simulate, today as planToday, outlook, startPlan, cleanMeasure, emptyMeasure, addTime, addTry, addWrite, addStay, rates, minutes, missedNow, markWorked, stepsLeft, milestone, dayEnd, dayIndex, OWN, SMALL, OFFER, staleIds, weakIds } from './plan.js';
 
 const app = document.getElementById('app');
@@ -19,7 +20,7 @@ const app = document.getElementById('app');
 if (window.top !== window.self && /\.github\.io$/i.test(location.hostname)) { document.body.textContent = ''; throw new Error('cadre'); }
 // Deux interfaces sur le même code : index.html pour les étudiants (jouer), enseignant.html pour créer et modifier les paquets.
 const TEACHER = document.body.dataset.mode === 'teacher';
-// Version de l'application : Éléfiches VOC' (vocabulaire). Une version GRAM' (grammaire) est prévue, avec sa propre méthode.
+// Version de l'application : Pachynapse VOC' (vocabulaire). Une version GRAM' (grammaire) est prévue, avec sa propre méthode.
 const EDITION = 'voc’';
 // Espace enseignant sur code d'accès (voir js/acces.js). Sur un poste de développement, le verrou ne s'applique que si
 // l'adresse le demande (?verrou), pour que les tests automatiques puissent parcourir l'éditeur.
@@ -29,7 +30,7 @@ const siteBase = () => location.origin + location.pathname.replace(/[^/]*\.html$
 const plainSp = s => String(s).replace(/\u00a0/g, ' ');      // espaces insécables de l'interface ramenées à des espaces simples
 const colon = () => (uiLang() === 'fr' ? '\u00a0:' : ':');      // « Exemple : » en français, « Example: » en anglais et en espagnol
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const S = { locked: GATED, lang: 'auto', minutes: 5, maxNew: 3, help: 'fr', sound: true, voice: true, remind: { time: '18:00', days: 'daily' }, savedAt: 0, decks: [], progress: {}, view: 'home', notice: null, toast: null, confirmReset: null, confirmDel: null, editId: null, cardId: null, draft: {}, local: null, gate: false, builder: { lang: 'fr', level: '', topic: '', count: 20, words: '', grid: '3x3', examples: 4 }, sheets: [], loose: [], perm: 0, sandbox: false, sbDays: 0, confirmSb: false, measure: emptyMeasure(), planId: null, stepAt: 0, langs: [], langsAsked: [], langsOther: false, langsFor: null };
+const S = { locked: GATED, lang: 'auto', minutes: 5, maxNew: 3, help: 'fr', sound: true, voice: true, remind: { time: '18:00', days: 'daily' }, savedAt: 0, decks: [], progress: {}, view: 'home', notice: null, toast: null, confirmReset: null, confirmDel: null, editId: null, cardId: null, draft: {}, local: null, gate: false, builder: { lang: 'fr', level: '', topic: '', count: 20, words: '', grid: '3x3', examples: 4 }, sheets: [], loose: [], perm: 0, sandbox: false, sbDays: 0, confirmSb: false, measure: emptyMeasure(), planId: null, stepAt: 0, langs: [], langsAsked: [], langsOther: false, langsFor: null, hello: null, helloDue: null };
 // Langue des consignes et du feedback. En mode automatique : français jusqu'au niveau B1,
 // langue apprise à partir de B2 (règle fixée par la responsable du projet). L'étudiant peut toujours choisir lui-même.
 function uiLang() {
@@ -43,7 +44,7 @@ const hue = theme => parseInt(hash(theme || 'x'), 36) % 360;
 const VOICES = { fr: 'fr-FR', en: 'en-GB', es: 'es-ES' };
 const pctOf = x => Math.round(100 * x);
 
-// Éléphant original, dessiné pour Éléfiches, vu de profil. Cinq âges, un par boîte, inspirés des vrais éléphants :
+// Éléphant original, dessiné pour Pachynapse, vu de profil. Cinq âges, un par boîte, inspirés des vrais éléphants :
 // nouveau-né brun rosé et duveteux, éléphanteau beige, jeune gris aux premières défenses, adulte gris ardoise,
 // ancienne aux longues défenses, aux grandes oreilles et au pique-bœuf blanc sur le dos.
 const AGES = [null,
@@ -312,6 +313,9 @@ async function load() {
   S.sandbox = !!(sb && typeof sb === 'object' && sb.on === true); S.sbDays = S.sandbox && typeof sb.days === 'number' && Number.isFinite(sb.days) ? Math.max(0, Math.min(36500, sb.days)) : 0;
   S.measure = cleanMeasure(await store.get(mkey()));      // vitesse et réussite mesurées sur cet appareil (plan personnel)
   Object.assign(S, { lang: set.lang || 'auto', minutes: set.minutes || 5, maxNew: set.maxNew || 3, help: set.help || 'fr', sound: set.sound ?? true, voice: set.voice ?? true, remind: { time: '18:00', days: 'daily', ...(set.remind || {}) }, savedAt: set.savedAt || 0, langs: langList(set.langs), langsAsked: langList(set.langsAsked), langsOther: set.langsOther === true });
+  // Accueil de Pachy : une animation à la première ouverture du jour, jamais dans l'espace enseignant, jamais si l'appareil
+  // demande moins d'animations. Le sac des animations reste sur l'appareil, hors de la sauvegarde ; il ne dépend d'aucun résultat.
+  if (!TEACHER && !reduced()) { const g = await store.get('pachy'), was = g && typeof g === 'object' && !Array.isArray(g) ? g : {}; if (was.day !== localDay()) S.helloDue = was; }
   const saved = (await store.get('decks')) || [];
   // Un paquet abîmé dans le stockage ne doit pas empêcher les autres de s'ouvrir : il est laissé de côté.
   S.decks = (Array.isArray(saved) ? saved : []).flatMap(d => { try { return d && typeof d === 'object' ? [prepare(d)] : []; } catch (e) { console.error(e); return []; } });
@@ -851,7 +855,7 @@ const sortNotice = deck => { const n = unsorted(deck).length + ungendered(deck).
 function home() {
   // « Le troupeau a commencé » : au moins un mot déjà travaillé, dans n'importe quel paquet.
   const begun = S.decks.some(d => { const P = S.progress[d.id]; return !!P && d.cards.some(c => !isNew(P[c.id])); });
-  return `${TEACHER ? `<button class="link" data-action="teacher">← ${t('eBack')}</button>` : ''}<header class="top${begun ? ' short' : ''}">${mascot(147, 'idle', 2)}<h1>Éléfiches<span class="edition">${EDITION}</span></h1>
+  return `${TEACHER ? `<button class="link" data-action="teacher">← ${t('eBack')}</button>` : ''}<header class="top${begun ? ' short' : ''}">${pachySVG(147, 'idle')}<h1>Pachynapse<span class="edition">${EDITION}</span></h1>
       ${begun ? '' : `<p class="tagline">${t('tagline')}</p>`}
       <button class="rulesbtn" data-action="rules" aria-label="${esc(t('rules'))}" title="${esc(t('rules'))}">${TROMPE}</button>${SAVANNA}</header>
     ${S.sandbox ? sandboxBar(true) : ''}${banners()}
@@ -1230,7 +1234,9 @@ function friendFields(c, d) {
           ${i ? '' : `<p class="sethint">${hint('fFriendHint2_')}</p>`}</div>
         ${i ? '' : `<p class="sethint" data-fftotal${f.partial ? ' hidden' : ''}>${hint('fFriendHint_')}</p>`}</div>`;
   };
+  // Mode d'emploi de l'encart (demande du 3 décembre) : ce qui est facultatif, ce qui se remplit ensemble, ce qui est au choix.
   return `<fieldset data-friend><legend>${t('fFriend')}</legend>
+        <p class="ffhow">${t('fFriendHow')}</p><ol class="ffhow">${t('fFriendCases').map(x => `<li>${x}</li>`).join('')}</ol><p class="ffhow">${t('fFriendSaved')}</p>
         ${Array.from({ length: FRIEND_MAX }, (_, i) => block(i)).join('')}
         <button type="button" class="secondary small" data-action="ff-add"${shown >= FRIEND_MAX ? ' hidden' : ''}>${t('fFriendAdd')}</button></fieldset>`;
 }
@@ -1398,7 +1404,7 @@ const hasProgress = () => Object.values(S.progress).some(P => Object.keys(P || {
 const iosSafari = () => /iP(hone|ad|od)/.test(navigator.userAgent) && !navigator.standalone && !matchMedia('(display-mode: standalone)').matches;
 function saveBackup() {
   if (S.sandbox) return;      // une sauvegarde contient la vraie progression, jamais des essais
-  const d = new Date(), name = `elefiches-sauvegarde-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`;
+  const d = new Date(), name = `pachynapse-sauvegarde-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`;
   download(name, makeBackup({ decks: S.decks.map(serialize), progress: S.progress, settings: { lang: S.lang, minutes: S.minutes, maxNew: S.maxNew, help: S.help } }), false);
   S.savedAt = Date.now(); saveSettings(); S.notice = { text: t('bkSaved', name) }; render();
 }
@@ -1682,7 +1688,15 @@ function confusionNote(card, lang, typed) {
 }
 // « Autres langues que je parle » : demandé une fois, au début d'un paquet qui a de telles notes, avec les seules langues
 // de ce paquet que l'étudiant n'a pas encore vues. La réponse reste sur l'appareil (réglages) et se change dans les réglages.
-const langsToAsk = deck => deckLangs(deck, true).kept.filter(l => !S.langsAsked.includes(l));      // huit langues au plus par paquet (deck.js)
+// Depuis le 3 décembre : la liste commence toujours par l'anglais, l'espagnol et le français (sauf la langue étudiée), pour que
+// l'écran se lise comme complet ; la question n'est posée que si le paquet apporte au moins une langue pas encore demandée.
+const COMMON_LANGS = ['en', 'es', 'fr'];
+const langsToAsk = deck => {
+  const fresh = deckLangs(deck, true).kept.filter(l => !S.langsAsked.includes(l));      // huit langues au plus par paquet (deck.js)
+  if (!fresh.length) return [];
+  const common = COMMON_LANGS.filter(l => l !== deck.lang && !S.langsAsked.includes(l));
+  return [...common, ...fresh.filter(l => !common.includes(l))];
+};
 // Ouvre la question si ce paquet a des langues que l'étudiant n'a pas encore vues ; « then » dit où reprendre ensuite.
 function askLangs(deck, then) {
   const list = langsToAsk(deck); if (!list.length) return false;
@@ -2127,8 +2141,27 @@ function doneView() {
 
 // ---------- Rendu et événements ----------
 
+const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+// L'accueil de Pachy. Dû seulement si le premier écran est l'accueil (jamais au retour au milieu d'une séance). L'écran peut se
+// redessiner pendant l'animation : elle reprend là où elle en était. Un toucher ou une touche la passe (voir « hush »).
+function hello() {
+  if (S.helloDue) {
+    const was = S.helloDue; S.helloDue = null;
+    if (S.view === 'home' && !S.locked && !S.rescue) {
+      const nx = was.met === true ? nextGreeting(was) : { id: FIRST, bag: [], last: FIRST };      // la toute première fois : toujours la même
+      S.hello = { id: nx.id, t0: performance.now() };
+      store.set('pachy', { day: localDay(), bag: nx.bag, last: nx.last, met: true });
+    }
+  }
+  if (!S.hello) return;
+  const svg = S.view === 'home' && !S.rescue ? app.querySelector('header.top .pachy') : null, done = performance.now() - S.hello.t0;
+  if (!svg || done >= durationOf(S.hello.id)) { S.hello = null; pachyStop(); return; }
+  const mine = S.hello; pachyPlay(svg, mine.id, done, () => { if (S.hello === mine) S.hello = null; });
+}
+const hush = () => { if (S.hello) { S.hello = null; pachyStop(); } };      // le geste passe l'animation ET agit : rien n'est retenu
+for (const ev of ['pointerdown', 'keydown', 'click']) document.addEventListener(ev, hush, true);
 function render() {
-  try { paint(); S.rescue = false; } catch (e) {
+  try { paint(); S.rescue = false; hello(); } catch (e) {
     S.rescue = true;
     // Écran de secours : revenir à l'accueil, ou retirer le paquet qui empêche l'affichage. La progression des autres est intacte.
     console.error(e);
@@ -2309,7 +2342,7 @@ app.addEventListener('click', e => {
   }
   else if (action === 'skip' && !S.feedback) { commit({ ok: false }, { typed: '', chosen: null }); sfx('steps'); render(); }
   else if (action === 'reveal') { S.gate = true; render(); }
-  else if (action === 'remind') { download('elefiches-rappel.ics', buildICS({ ...S.remind, days: myDays(), url: siteBase(), title: plainSp(t('remEvent')), note: plainSp(t('remNote')) }), false); toast(t('remOk')); }
+  else if (action === 'remind') { download('pachynapse-rappel.ics', buildICS({ ...S.remind, days: myDays(), url: siteBase(), title: plainSp(t('remEvent')), note: plainSp(t('remNote')) }), false); toast(t('remOk')); }
   else if (action === 'race') startRace(id);
   else if (action === 'friendly') startFriendly(id);
   else if (action === 'backup') saveBackup();
@@ -2433,6 +2466,8 @@ app.addEventListener('submit', e => {
 function applySetting(k, v) {
   if (!['lang', 'help', 'minutes', 'sound', 'voice'].includes(k)) return;          // seuls les réglages connus se modifient
   S[k] = k === 'minutes' ? +v : k === 'sound' || k === 'voice' ? v === '1' : v;
+  // Lire les traductions dans une langue, c'est la parler : elle est cochée aussi dans « Autres langues que je parle » (3 décembre).
+  if (k === 'help' && COMMON_LANGS.includes(v)) { S.langsAsked = langList([...S.langsAsked, v]); S.langs = langList([...S.langs, v]); }
   saveSettings(); render();
   app.querySelector(`[data-action=set][data-key="${k}"][data-value="${CSS.escape(String(v))}"]`)?.focus({ preventScroll: true });      // le réglage touché garde la touche active
   if (k === 'sound' && S.sound) sfx('pop');
@@ -2519,4 +2554,4 @@ load().then(render).catch(err => { app.innerHTML = `<p class="banner warn">${esc
 
 // Accès réservé aux tests automatiques (tests/browser_test.py).
 // Accès à l'état pour les tests : seulement sur un poste de développement, jamais sur le site en ligne.
-if (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) window.__elefiches = { get step() { return S.step; }, get state() { return S; }, rerender: render };
+if (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) window.__elefiches = { get step() { return S.step; }, get state() { return S; }, rerender: render, pachy: id => { S.hello = { id, t0: performance.now() }; render(); } };
