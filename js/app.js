@@ -1874,11 +1874,12 @@ function activityView(step, lang) {
     // Réponse courte écrite : un mot ou une expression. L'aide dépend du niveau du paquet ; la forme exacte est exigée partout (voir judge).
     // La ligne « Aide » est AU-DESSUS du champ : sur un téléphone, le clavier cache ce qui est sous le champ actif, jamais ce qui
     // est au-dessus (simulation du 3 décembre 2026 : sous les touches d'accents, elle était cachée sur un grand et un petit écran).
+    // Le message du second essai suit la même règle : au-dessus du champ, jamais sous les touches d'accents.
     const typed = `<form class="typed" data-submit="typed">
       ${a.hint && !fb ? `<p class="helpline" id="helpline"><span class="tag">${t('hintLabel')}</span> <span>${a.aid ? `<span class="vh">${t(a.aid === 'opening' ? 'aidOpening' : 'aidInitials', String(a.hint).trim().split(/\s+/).length)} </span>` : ''}<span class="letters" lang="${lang}">${esc(a.hint)}</span></span></p>` : ''}
+      ${L.again && !fb ? `<p class="again" role="status">${againText(L)}</p>` : ''}
       <label>${t('answerLabel')} <input name="answer" maxlength="200" lang="${lang}" ${a.type === 'number' ? 'inputmode="numeric"' : ''} autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" ${a.hint && !fb ? 'aria-describedby="helpline" ' : ''}${fb ? `disabled value="${esc(fb.typed ?? '')}"` : `autofocus value="${esc(L.value || '')}"`}></label>
       ${fb || a.type === 'number' ? '' : keyRow(S.session.deck, lang)}
-      ${L.again && !fb ? `<p class="again" role="status">${againText(L)}</p>` : ''}
       ${fb ? '' : `<div class="row"><button class="primary">${t('validate')}</button>${skip}</div>`}</form>`;
     if (a.type === 'cloze-type') body = `<p class="question">${t(canBeLiteral(a.kind) || a.wide ? 'qClozeLong' : 'qClozeType')}</p>${sentence(a.cloze, lang, !!fb)}${hint}${typed}`;
     else if (a.type === 'listen-type') body = `<p class="question">${t('qListenType')}</p>${ear}${typed}${quiet}`;
