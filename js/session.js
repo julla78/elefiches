@@ -1,7 +1,7 @@
 // Pachynapse — déroulement d'une session : quelles fiches, dans quel ordre, sous quelle forme.
 // Les questions se répondent par un choix ou par une réponse courte écrite (un mot ou une expression).
 import { review, isNew, isDue, boxOf, HERD_BOX, known } from './scheduler.js';
-import { check, variants, articleOf, visible, unheld, norm, noAcc, noArt } from './match.js';
+import { check, variants, articleOf, visible, unheld, norm, noAcc, noArt, answers, otherForm } from './match.js';
 import { kindOf, isVerb, takesHolder, choosable, longUnit } from './kinds.js';
 export { kindOf };
 import { spec, LIMITS } from './levels.js';
@@ -344,6 +344,10 @@ export function judge(value, a, deck, second = false) {
     if (l.ok) return { ok: true, note: 'form' };
     if (l.accent) r = l;
   }
+  // Le bon mot à une autre forme que celle de la phrase (« embauché » pour « embauchent ») : le mot est retrouvé, la
+  // forme reste à trouver. Second essai, sans dire la forme (décision du 5 décembre 2026) ; l'infinitif, lui, est accepté
+  // plus haut (lemmas). Une lettre d'écart garde son message à elle (near).
+  if (!r.ok && !r.near && !r.accent && !r.article && a.shapes && otherForm(value, a.shapes.word, a.shapes.holds, a.shapes.known)) return second ? { ok: false, near: true } : { retry: true, shape: true };
   if (!r.ok && r.near) {
     if (second) return { ok: false, near: true };
     return r.accent ? { retry: true, accent: true, slip: r.slip, ...(r.cap ? { cap: true } : {}), ...plus(r) } : r.article ? { retry: true, article: r.article } : { retry: true, accent: false, ...plus(r) };
@@ -427,11 +431,14 @@ export function exampleOrder(card, box, turn = 0) {
 // donne l'initiale de chaque mot, puis les premiers mots (voir aidFor), et la réussite est alors comptée comme aidée (activity.aided).
 export function buildActivity(deck, card, box, rnd = Math.random, { force = null, prefer = [], contrast = null, help = false, gate = false, initials = false, opening = false, audio = false, vary = false, turn = 0, mixed = false, avoid = null, lead = null } = {}) {
   const mean = c => meaning(c, deck.help), L = spec(deck), lures = L.options - 1;
-  const holds = takesHolder(kindOf(card, deck.lang));
+  // holds : la catégorie de la fiche admet un mot d'attente. La langue et la case « aussi après la particule » (either)
+  // disent quelles écritures du complément sont justes (answers, match.js).
+  const holds = takesHolder(kindOf(card, deck.lang)) ? { lang: String(deck.lang || '').slice(0, 2), either: card.either === true } : false;
   // Trois mots au plus dans un trou. Une expression ou un proverbe (longUnit) s'écrit en entier dans sa phrase, quelle que
   // soit sa longueur, sauf si le trou prend toute la phrase : la question « écris le mot », d'après le sens, est alors plus claire.
   const long = longUnit(kindOf(card, deck.lang)), sentenceWide = c => words2(c.text) <= c.n;
-  const typable = c => c && !c.multi && (c.n <= 3 || (long && !sentenceWide(c))) && !!visible(c.answer), discontinuous = /…|\.\.\./.test(card.word);
+  const line = kindOf(card, deck.lang) === 'formule';      // phrase toute faite : écrite en entier, comme une unité longue
+  const typable = c => c && !c.multi && (c.n <= 3 || ((long || line) && !sentenceWide(c))) && !!visible(c.answer), discontinuous = /…|\.\.\./.test(card.word);
   // Verbe prépositionnel (en anglais : « prepositional & phrasal verbs ») : un trou qui ne prend que le verbe (« turn » dans
   // « Turn the light on. », « pense » dans « J'y pense. ») laisserait à l'écran, ou hors de la question, le petit mot
   // qu'il faut justement retenir. La phrase à trous n'est proposée à l'écrit que si le trou
@@ -474,7 +481,7 @@ export function buildActivity(deck, card, box, rnd = Math.random, { force = null
   // sinon elle se repérerait à sa minuscule parmi « Un bateau » et « Un loyer » (règle : rien ne s'élimine par la casse).
   const cased = (d, v) => (/^\p{Lu}/u.test(visible(d.word).trim()) ? v.charAt(0).toUpperCase() + v.slice(1) : v);
   const one = d => { const f = d.id === card.id ? forms : formsOf(d, deck.lang); return f.length ? cased(d, f[Math.min(fi, f.length - 1)].text) : d.bare; };
-  const asked = form ? { both: variants(card.word, holds), ask: form.gender, say: form.text } : {};
+  const asked = form ? { both: answers(card.word, holds), ask: form.gender, say: form.text } : {};
   // Genre connu de la forme demandée (pour juger l'article quand celui de la fiche ne le montre pas : « l'addition »),
   // et consigne : là où l'article est exigé, la question le dit (« Écris le mot avec son article »).
   const sex = form ? form.gender : genderOf(card), lang2 = String(deck.lang || '').slice(0, 2), kind = kindOf(card, deck.lang);
@@ -495,7 +502,7 @@ export function buildActivity(deck, card, box, rnd = Math.random, { force = null
     const { pics: _, ...rest } = extra;
     return { answer, options, from: Object.fromEntries(keep.filter(d => d.id).map(d => [d.text, d.id])), ...rest, ...(pics ? { pics } : {}) };
   };
-  const written = (c, extra = {}) => (typable(c) ? { cloze: c, answer: c.answer, accepted: [c.answer], lemmas: variants(card.word, holds), hint: hint(c.answer), kind, gender: forms.length ? '' : genderOf(card), ...extra } : null);
+  const written = (c, extra = {}) => (typable(c) ? { cloze: c, answer: c.answer, accepted: [c.answer], wide: noArt(norm(c.answer)).split(' ').filter(Boolean).length > 1, lemmas: answers(card.word, holds), shapes: { word: card.word, holds: !!holds, known: card.clozes.filter(x => !x.multi).map(x => x.answer) }, hint: hint(c.answer), kind, gender: forms.length ? '' : genderOf(card), ...extra } : null);
   // Aux niveaux A1 et A2, le sens se choisit parmi des images quand le paquet en a assez : une définition en langue
   // apprise est elle-même difficile à lire pour un débutant.
   const meanings = extra => {
@@ -512,7 +519,7 @@ export function buildActivity(deck, card, box, rnd = Math.random, { force = null
     qcm: () => meanings({}),
     // Écoute : le mot est entendu, pas montré. L'étudiant choisit son sens, ou l'écrit.
     listen: () => (sayable ? meanings({ listen: true, ...(form ? { say: form.text } : {}) }) : null),
-    'listen-type': () => (discontinuous || !sayable ? null : (v => (v.length ? { answer: form ? form.text : card.word, accepted: v, hint: hint(v[0]), listen: true, ...asked, ask: '', gender: sex, kind } : null))(variants(form ? form.text : card.word, holds).filter(visible))),      // la forme entendue : inutile de la nommer
+    'listen-type': () => (discontinuous || !sayable ? null : (v => (v.length ? { answer: form ? form.text : card.word, accepted: v, hint: hint(v[0]), listen: true, ...asked, ask: '', gender: sex, kind } : null))(answers(form ? form.text : card.word, holds).filter(visible))),      // la forme entendue : inutile de la nommer
     // Oral : l'étudiant dit le mot à partir de son sens, compare avec la voix, puis répète une phrase en même temps qu'elle.
     speak: () => {
       const cloze = turnClozes.find(c => !c.multi) || null, model = cloze ? cloze.text : exs[rank[0]] || '';
@@ -539,7 +546,7 @@ export function buildActivity(deck, card, box, rnd = Math.random, { force = null
     },
     'cloze-type': () => written(turnClozes.find(c => typable(c) && whole(c))),
     'situation-type': () => (card.situation && !bad(0) && !awaited(card.echoes?.sit).length ? written(first, { situation: card.situation }) : null),
-    type: () => (discontinuous || isNumber(card.definition) ? null : (v => (v.length ? { answer: form ? form.text : card.word, accepted: v, hint: hint(asWritten(v[0])), ...asked, gender: sex, kind, art: wantsArticle(v) } : null))(variants(form ? form.text : card.word, holds).filter(visible))),
+    type: () => (discontinuous || isNumber(card.definition) ? null : (v => (v.length ? { answer: form ? form.text : card.word, accepted: v, hint: hint(asWritten(v[0])), ...asked, gender: sex, kind, art: wantsArticle(v), ...(kind === 'formule' && card.situation && !awaited(card.echoes?.sit).length ? { situation: card.situation } : {}) } : null))(answers(form ? form.text : card.word, holds).filter(visible))),
     order: () => {
       for (const text of rank.map(i => exs[i])) {
         const raw = chunks(text, L.chunks);
@@ -575,7 +582,11 @@ export function buildActivity(deck, card, box, rnd = Math.random, { force = null
     return ['type', 'listen-type', 'listen', 'qcm-rev'].includes(type) ? { nth: fi } : {};
   };
   const alt = vary && (hashInt(card.id) + box + turn) % 2 === 0;     // vary : la session fait alterner les formes ; sinon l'échelle écrite seule
-  for (const type of [force, ...ladder(deck, card, box, { audio, alt })]) {
+  // Phrase toute faite (« À tes souhaits ! ») : elle se demande à partir de sa situation dès la première question écrite,
+  // et non plus seulement en boîte 5 (décisions des 28 novembre et 5 décembre 2026) : savoir QUAND on la dit fait partie de
+  // ce qu'il faut retenir. Une forme imposée (force) n'est pas changée.
+  const sited = list => (kind === 'formule' && card.situation ? list.flatMap(t => (t === 'cloze-type' || t === 'type' ? ['situation-type', t] : [t])) : list);
+  for (const type of [force, ...sited(ladder(deck, card, box, { audio, alt }))]) {
     const a = type && make[type]?.();
     if (!a) continue;
     // gated : l'étudiant cherche d'abord la réponse de tête, les choix n'apparaissent qu'ensuite.
@@ -584,7 +595,7 @@ export function buildActivity(deck, card, box, rnd = Math.random, { force = null
   }
   // Aucune forme de l'échelle n'est possible en respectant la règle des catégories (fiche seule de sa catégorie) :
   // plutôt que de mêler les catégories, on demande d'écrire le mot (phrase à trou, sinon le mot d'après son sens).
-  if (!mixed) for (const type of ['cloze-type', 'type']) { const a = make[type]?.(); if (a) return { type, cardId: card.id, gated: false, rank, ...a, ...(a.accepted && byInitials(a.accepted[0]) ? { aided: true, aid: opening ? 'opening' : 'initials' } : {}), ...nthOf(type, a), ...left(type, a) }; }
+  if (!mixed) for (const type of sited(['cloze-type', 'type'])) { const a = make[type]?.(); if (a) return { type, cardId: card.id, gated: false, rank, ...a, ...(a.accepted && byInitials(a.accepted[0]) ? { aided: true, aid: opening ? 'opening' : 'initials' } : {}), ...nthOf(type, a), ...left(type, a) }; }
   // Dernier recours, quand rien ne peut être choisi ni écrit (fiche seule de sa catégorie, sans phrase, mot en deux parties) :
   // un rappel de tête. L'étudiant retrouve le mot d'après son sens, le découvre, puis se juge. Aucune catégorie n'est mêlée
   // et aucune fiche ne reste sans exercice.

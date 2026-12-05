@@ -79,7 +79,7 @@ const WRITTEN_ONLY = new Set(['autre', 'mot + préposition', 'expression', 'prov
 export const choosable = kind => !WRITTEN_ONLY.has(kind);
 
 // Catégories dont l'image peut montrer le sens littéral (« tomber dans les pommes » dessiné comme une chute dans des
-// pommes, un proverbe pris au pied de la lettre). La case « Cette image montre le sens littéral » n'est proposée que
+// pommes, un proverbe pris au pied de la lettre). La case « Cette image montre les mots de l'expression » n'est proposée que
 // pour elles : une case de moins à lire sur toutes les autres fiches.
 const FIGURATIVE = new Set(['expression', 'proverbe']);
 export const canBeLiteral = kind => FIGURATIVE.has(kind);

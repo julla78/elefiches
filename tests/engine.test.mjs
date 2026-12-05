@@ -28,6 +28,8 @@ import { STR as STR_FU } from '../js/i18n.js';
 // Lot « Faux amis » : groupes synchrones et légers, pour la même raison.
 import { normFriend, normFriends, friendReady, friendLang, deckLangs } from '../js/deck.js';
 import { matchStep } from '../js/session.js';
+// Lot « Réponses justes refusées » : groupes synchrones.
+import { answers as answersRJ, otherForm as otherFormRJ } from '../js/match.js';
 
 // État de fiche réaliste (tel que le calendrier le produit), pour les tests de sauvegarde.
 const st = (box, last, extra = {}) => ({ seen: true, box, lastOk: true, fsrs: { state: 2, stability: 5, difficulty: 5, due: last + 86400000, last_review: last, reps: 1, lapses: 0, ...extra } });
@@ -1830,7 +1832,7 @@ t('catégories : types de fiches, mots d’attente jamais exigés, auxiliaires',
     assert.ok(!/verbe à particule|phrasal verb”|verbo con partícula/.test(STR[l].auKindLang), 'le contrôle du paquet ne cite plus le verbe à particule : ' + l);
   }
   assert.equal(sp(STR.fr.pos_expression), 'collocations / idioms / expressions'); assert.equal(sp(STR.en.pos_expression), 'collocations / idioms / expressions'); assert.equal(sp(STR.fr.pos_formule), 'phrase toute faite');
-  assert.equal(sp(STR.fr.posGroup_verb), 'Verbes et auxiliaires'); assert.equal(sp(STR.fr.fImgLiteral), 'Cette image montre le sens littéral'); assert.equal(sp(STR.es.pos_formule), 'fórmula rutinaria');
+  assert.equal(sp(STR.fr.posGroup_verb), 'Verbes et auxiliaires'); assert.equal(sp(STR.fr.fImgLiteral), 'Cette image montre les mots de l’expression'); assert.equal(sp(STR.es.pos_formule), 'fórmula rutinaria');
   // « Adjectif ou nom + préposition » : deux natures réunies, donc aucune question à choix.
   assert.ok(K.choosable('nom') && K.choosable('verbe prépositionnel') && !K.choosable('proverbe') && K.choosable('formule') && !K.choosable('autre') && !K.choosable('mot + préposition') && !K.choosable('expression'));
   assert.equal(K.kindsFor('fr').length, 3); assert.ok(K.kindAllowed('nom', 'de') && !K.kindAllowed('modal', 'de') && !K.kindAllowed('modal', ''));
@@ -1948,7 +1950,7 @@ t('catégories : types de fiches, mots d’attente jamais exigés, auxiliaires',
   assert.deepEqual(cluster(ex, ex.cards, 5, Math.random), [], 'pas d’associations entre expressions');
   assert.ok(!('unitShape' in await import('../js/session.js')), 'la lecture automatique de la forme est retirée');
   assert.ok(K.canBeLiteral('expression') && K.canBeLiteral('proverbe') && !K.canBeLiteral('nom') && !K.canBeLiteral('formule') && !K.canBeLiteral('verbe prépositionnel') && !K.canBeLiteral('autre') && !K.canBeLiteral(undefined));
-  // « Cette image montre le sens littéral » : vrai ou absent ; gardé dans le fichier des étudiants ; lu dans un tableur.
+  // « Cette image montre les mots de l'expression » : vrai ou absent ; gardé dans le fichier des étudiants ; lu dans un tableur.
   const lit = prepare({ name: 'l', lang: 'fr', level: 'B1', cards: [mk('Tomber dans les pommes', 'expression', ['Il [tombe dans les pommes].'], { literal: true }), mk('Poser un lapin', 'expression', ['Il m’a [posé un lapin].'], { literal: 'Oui' }), mk('Avoir le cafard', 'expression', ['J’[ai le cafard].'], { literal: 'non' }),
     mk('Faire la tête', 'expression', ['Elle [fait la tête].'], { literal: 1 }), mk('Poser une question', 'expression', ['Je [pose une question].'], { literal: '<img src=x>' }), mk('Perdre la tête', 'expression', ['Il [perd la tête].'])] });
   assert.deepEqual(lit.cards.map(c => c.literal), [true, true, undefined, undefined, undefined, undefined]);
@@ -2629,6 +2631,96 @@ t('Contrôle du paquet : la préposition d’un verbe ne compte pas comme « le 
     { word: "Penser à quelqu'un", definition: 'Penser souvent à une personne.', pos: 'verbe prépositionnel', examples: ex },
     { word: "S'occuper de quelqu'un", definition: "Occuper son temps à aider une personne.", pos: 'verbe pronominal', examples: ex },
     { word: 'Un loyer', definition: 'Le loyer est une somme.', pos: 'nom', gender: 'm', examples: ex }]).sort(), ["Penser à quelqu'un", "S'occuper de quelqu'un", 'Un loyer'], 'le mot lui-même reste signalé');
+});
+
+// ---------- Lot « Réponses justes refusées » (5 décembre 2026) : groupes synchrones et légers ----------
+t('Mot d’attente : ce qui est juste n’est plus refusé (ajouté par l’étudiant, pronom anglais, deux ordres, deux mots d’attente)', () => {
+  const has = (w, o, v) => answersRJ(w, o).includes(v), en = { lang: 'en' }, enE = { lang: 'en', either: true }, fr = { lang: 'fr' };
+  assert.ok(has('Penser à', fr, "penser à quelqu'un") && has('Penser à', fr, 'penser à qqch'), 'fiche sans mot d’attente : celui de l’étudiant est accepté');
+  assert.ok(!has('Penser à', fr, 'penser à someone'), 'seulement les mots d’attente de la langue du paquet');
+  assert.ok(has('Fier de', fr, 'fier de quelque chose') && has('To look after', en, 'to look after someone') && has('Soñar con', { lang: 'es' }, 'soñar con algo'), 'après une préposition, dans les trois langues');
+  assert.ok(!has('Embaucher', fr, "embaucher quelqu'un") && !has('Dormir', fr, 'dormir quelque chose') && !has('To break down', en, 'to break down something') && !has('To go on', en, 'to go on something'), 'sans préposition finale, rien n’est ajouté');
+  assert.deepEqual(answersRJ('To look after', { lang: 'xx' }), variants('To look after', true), 'langue inconnue : rien n’est ajouté');
+  assert.ok(!has("Penser à quelqu'un", fr, 'penser à lui'), 'aucun pronom en français : « téléphoner à lui » serait accepté à tort');
+  assert.ok(has('To look after someone', en, 'to look after him') && has('To turn something on', en, 'to turn it on'), 'pronom anglais à la place du mot d’attente');
+  assert.ok(!has('To look after', en, 'to look after him'), 'sans mot d’attente écrit, aucun pronom : rien ne dit où il irait');
+  assert.ok(!has('To turn something on', en, 'to turn on something'), 'sans la case de l’enseignant, un seul ordre');
+  assert.ok(has('To turn something on', enE, 'to turn on something') && has('To turn something on', enE, 'to turn on sth'), 'case cochée : les deux ordres');
+  assert.ok(!has('To turn something on', enE, 'to turn on it') && !has('To turn on something', enE, 'to turn on it'), 'jamais de pronom après la particule');
+  assert.ok(has('To turn on something', enE, 'to turn it on') && has('To turn on something', enE, 'to turn something on'), 'fiche écrite dans l’autre ordre');
+  assert.ok(has('To put someone off something', en, 'to put sb off sth') && has('To put someone off something', en, 'to put off'), 'deux mots d’attente : abréviations mêlées, ou le verbe nu');
+  assert.ok(!has('To put someone off something', en, 'to put someone off'), 'un seul des deux mots d’attente : refusé');
+  assert.equal(answersRJ('To turn something on', en)[0], 'to turn on', 'la première forme reste le verbe nu (elle sert à l’aide)');
+  assert.deepEqual(answersRJ('Un loyer', false), variants('Un loyer', false), 'rien n’est ajouté hors des catégories à mot d’attente');
+  assert.ok(answersRJ('To put someone off something', enE).length <= 600, 'nombre de formes borné');
+  { const t0 = Date.now(), forged = 'To x' + ' someone'.repeat(24), n = answersRJ(forged, en).length + answersRJ(forged, enE).length; assert.ok(n <= 1200 && Date.now() - t0 < 500, 'fiche forgée de vingt-quatre mots d’attente : bornée en nombre et en temps (' + n + ' formes, ' + (Date.now() - t0) + ' ms)'); }
+  // Dans la séance : la question « écris le mot » et la preuve du positionnement prennent ces formes.
+  const d = prepare({ name: 'Verbes (B1)', lang: 'en', level: 'B1', cards: [
+    { id: 'a', word: 'To turn something on', pos: 'verbe prépositionnel', either: true, definition: 'to start a machine', examples: ['She [turned on] the radio.'] },
+    { id: 'b', word: 'To look after', pos: 'verbe prépositionnel', definition: 'to take care of', examples: ['I [look after] my brother.'] }] });
+  assert.equal(serialize(d).cards[0].either, true, 'la case est gardée dans le paquet'); assert.equal(serialize(d).cards[1].either, undefined);
+  const a = buildActivity(d, d.byId.a, 3, () => 0.3, { force: 'type' }), b = buildActivity(d, d.byId.b, 3, () => 0.3, { force: 'type' });
+  for (const v of ['turn on', 'turn something on', 'turn on something', 'turn it on', 'to turn them on']) assert.equal(judge(v, a, d).ok, true, v);
+  assert.equal(judge('turn on it', a, d).ok, false, '« turn on it » reste une erreur');
+  assert.equal(judge('to look after someone', b, d).ok, true); assert.equal(judge('look after sb', b, d).ok, true);
+  // Dans un fichier JSON, seul true vaut (comme « literal ») ; tout le reste retire la case.
+  const j = deckFromJSON(JSON.stringify({ name: 'Verbes (B1)', lang: 'en', level: 'B1', cards: [{ word: 'To turn something on', pos: 'verbe prépositionnel', either: true, definition: 'x', examples: ['[Turn] it on.'] }, { word: 'To give up', pos: 'verbe prépositionnel', either: 'peut-être', definition: 'y', examples: ['I [give up].'] }, { word: 'To break down', pos: 'verbe prépositionnel', definition: 'z', examples: ['It [broke down].'] }] }));
+  assert.equal(j.cards[0].either, true); assert.equal(j.cards[1].either, undefined);
+});
+t('Conjugaison : le bon mot à une autre forme donne un second essai, pas une erreur', () => {
+  assert.ok(otherFormRJ('embauché', 'Embaucher') && otherFormRJ('tombé dans les pommes', 'Tomber dans les pommes') && otherFormRJ('turned on', 'To turn something on', true));
+  assert.ok(!otherFormRJ('licencié', 'Embaucher') && !otherFormRJ("j'ai embauché", 'Embaucher') && !otherFormRJ('tombées dans des pommes', 'Tomber dans les pommes') && !otherFormRJ(' ', 'Embaucher'));
+  assert.ok(otherFormRJ('bois', 'Boire', false, ['bois']) && !otherFormRJ('bois', 'Boire'), 'forme irrégulière : seulement si une autre phrase du paquet la montre');
+  const d = prepare({ name: 'Travail (B1)', lang: 'fr', level: 'B1', cards: [
+    { id: 'e', word: 'Embaucher', pos: 'verbe', definition: 'donner un travail', examples: ['Ils [embauchent] en juin.', "L'entreprise a [embauché] dix personnes."] },
+    { id: 'b', word: 'Boire', pos: 'verbe', definition: 'avaler un liquide', examples: ['Je [bois] un café.', 'Elle [boit] du thé.'] }] });
+  const q = buildActivity(d, d.byId.e, 3, () => 0.3, { force: 'cloze-type', vary: true, turn: 0 });
+  assert.equal(q.type, 'cloze-type'); const want = q.answer, wrong = want === 'embauchent' ? 'embauché' : 'embauchent';
+  assert.deepEqual(judge(wrong, q, d), { retry: true, shape: true }, 'autre forme : second essai');
+  assert.deepEqual(judge(wrong, q, d, true), { ok: false, near: true }, 'la même autre forme au second essai : erreur');
+  assert.deepEqual(judge('embaucher', q, d), { ok: true, note: 'form' }, 'l’infinitif reste accepté, avec la forme de la phrase');
+  assert.equal(judge(want, q, d).ok, true); assert.equal(judge('licencient', q, d).ok, false, 'un autre verbe reste une erreur'); assert.equal(judge('licencient', q, d).retry, undefined);
+  { const near = judge(want.slice(0, -1) + (want.endsWith('x') ? 'y' : 'x'), q, d); assert.equal(near.retry, true); assert.equal(near.shape, undefined, 'une lettre d’écart garde son message'); }
+  const b = buildActivity(d, d.byId.b, 3, () => 0.3, { force: 'cloze-type', vary: true, turn: 0 }), other = b.answer === 'bois' ? 'boit' : 'bois';
+  assert.deepEqual(judge(other, b, d), { retry: true, shape: true }, 'forme irrégulière connue par une autre phrase de la fiche');
+  for (const l of ['fr', 'en', 'es']) assert.ok(STR_FU[l].tryShape && !/particip|infiniti|conjug/i.test(STR_FU[l].tryShape), 'message sans terme de grammaire (' + l + ')');
+});
+t('Phrase toute faite : demandée par sa situation dès la première question écrite ; consignes exactes', () => {
+  const d = prepare({ name: 'Politesse (B1)', lang: 'fr', level: 'B1', cards: [
+    { id: 's', word: 'À tes souhaits !', pos: 'formule', definition: 'ce qu’on dit à quelqu’un qui éternue', situation: 'Ton ami éternue.', examples: ['« Atchoum ! — [À tes souhaits] ! »'] },
+    { id: 'r', word: 'Je vous en prie.', pos: 'formule', definition: 'réponse polie à un merci', situation: 'On te dit merci.', examples: ['« Merci beaucoup ! — [Je vous en prie]. »'] },
+    { id: 'n', word: 'Bonne continuation !', pos: 'formule', definition: 'souhait à quelqu’un qui poursuit ce qu’il fait', examples: ['Au revoir, et [bonne continuation] !'] },
+    { id: 'x', word: 'Responsable de quelque chose', pos: 'mot + préposition', definition: 'qui doit répondre de quelque chose', examples: ['Qui est [responsable de] ce projet ?'] }] });
+  // Trois phrases toutes faites : les boîtes 1 et 2 gardent leurs questions à choix ; la première question ÉCRITE (boîte 3) part de la situation.
+  { const q = buildActivity(d, d.byId.s, 3, () => 0.3, {}); assert.equal(q.type, 'situation-type'); assert.equal(q.situation, 'Ton ami éternue.'); }
+  assert.equal(buildActivity(d, d.byId.r, 3, () => 0.3, {}).type, 'situation-type', 'quatre mots : écrite en entier dans sa phrase');
+  // Seule de sa catégorie : elle s'écrit dès la boîte 1, et c'est la situation qui la demande.
+  const solo = prepare({ name: 'Solo (B1)', lang: 'fr', level: 'B1', cards: [d.cards[0], d.cards[3], { id: 'l', word: 'Un loyer', pos: 'nom', gender: 'm', definition: 'somme payée chaque mois', examples: ['Je paie [un loyer].'] }].map(c => ({ id: c.id, word: c.word, pos: c.pos, gender: c.gender, definition: c.definition, situation: c.situation, examples: c.examples.map((e, i) => (c.marks?.[i] ? e.slice(0, c.marks[i][0]) + '[' + e.slice(c.marks[i][0], c.marks[i][1]) + ']' + e.slice(c.marks[i][1]) : e)) })) });
+  for (const box of [1, 2, 3]) assert.equal(buildActivity(solo, solo.byId.s, box, () => 0.3, {}).type, 'situation-type', 'boîte ' + box);
+  const forced = buildActivity(d, d.byId.s, 5, () => 0.3, { force: 'type' });
+  assert.equal(forced.type, 'type', 'une forme imposée n’est pas changée (positionnement)'); assert.equal(forced.situation, 'Ton ami éternue.', 'la situation tient lieu de sens');
+  const bare = buildActivity(d, d.byId.n, 1, () => 0.3, {}); assert.notEqual(bare.type, 'situation-type', 'sans situation : comme avant'); assert.equal(buildActivity(d, d.byId.n, 5, () => 0.3, { force: 'type' }).situation, undefined);
+  assert.equal(buildActivity(d, d.byId.x, 1, () => 0.3, {}).wide, true, 'trou de deux mots : « Écris ce qui manque. »');
+  assert.equal(buildActivity(solo, solo.byId.l, 3, () => 0.3, { force: 'cloze-type' }).wide, false, 'un nom et son article : « Écris le mot qui manque. » reste');
+  const sp = x => String(x).replace(/[\u00a0\u202f]/g, ' ');
+  assert.equal(sp(STR_FU.fr.qSitType), 'Que dis-tu ?'); assert.equal(STR_FU.fr.qTypeLine, 'Écris la phrase.'); assert.equal(STR_FU.en.qSitType, 'What do you say?'); assert.equal(STR_FU.es.qTypeLine, 'Escribe la frase.');
+  const app = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  assert.ok(app.includes("canBeLiteral(a.kind) || a.wide ? 'qClozeLong' : 'qClozeType'"), '« Écris ce qui manque. » dès que le trou a plusieurs mots, article à part');
+  assert.ok(app.includes("a.kind === 'formule' ? 'qTypeLine'"), '« Écris la phrase. » pour une phrase toute faite sans situation');
+  // Contrôle du paquet : une phrase toute faite sans situation a son conseil, avec son action ; elle n'est plus comptée deux fois.
+  const au = audit(d), line = au.find(a => a.key === 'auLineNoSit');
+  assert.deepEqual(line.cards.map(c => c.id), ['n']); assert.equal(line.warn, false);
+  assert.ok(!(au.find(a => a.key === 'auNoSituation')?.cards || []).some(c => c.id === 'n'));
+  for (const l of ['fr', 'en', 'es']) for (const k of ['auLineNoSit', 'auLineNoSitDo', 'auManyLong', 'auManyLongDo', 'fEither', 'fEitherHint']) assert.ok(STR_FU[l][k], k + ' (' + l + ')');
+});
+t('Contrôle du paquet : beaucoup d’expressions et de proverbes, l’enseignant est prévenu', () => {
+  const mk = (n, total) => audit(prepare({ name: 'Mélange (B1)', lang: 'fr', level: 'B1', cards: Array.from({ length: total }, (_, i) => (i < n
+    ? { id: 'l' + i, word: 'Expression numéro ' + i, pos: i % 2 ? 'expression' : 'proverbe', definition: 'sens ' + i, examples: ['Voici [expression numéro ' + i + '].'] }
+    : { id: 'n' + i, word: 'Un mot' + i, pos: 'nom', gender: 'm', definition: 'sens ' + i, examples: ['Voici [un mot' + i + '].'] })) })).find(a => a.key === 'auManyLong');
+  assert.equal(mk(4, 10), undefined, 'quatre fiches : trop peu pour un conseil');
+  assert.equal(mk(5, 30), undefined, 'une fiche sur six : pas de conseil');
+  assert.equal(mk(7, 30).cards.length, 7, 'plus d’une fiche sur cinq : conseil'); assert.equal(mk(7, 30).warn, false, 'un conseil, rien d’obligatoire');
+  assert.equal(mk(14, 14).cards.length, 14, 'un paquet de proverbes seulement');
 });
 
 await Promise.all(pending);

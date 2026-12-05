@@ -2,7 +2,7 @@
 #   python3 tests/b1_test.py <url de index.html> <dossier de captures>
 #   1. Un ancien paquet (catégories écrites à l'ancienne) est relu et reclassé sans rien perdre.
 #   2. Éditeur de fiche : trois blocs, dix-sept choix, chacun avec son exemple ; le nom « prepositional & phrasal verbs »
-#      dans un paquet d'anglais ; la case « Cette image montre le sens littéral », seulement pour une expression ou un
+#      dans un paquet d'anglais ; la case « Cette image montre les mots de l'expression », seulement pour une expression ou un
 #      proverbe, seulement s'il y a une image, et qui se garde ; la ligne d'exemple sous le champ, pour la catégorie choisie.
 #   3. « Adjectif ou nom + préposition » : jamais de question à choix à l'écran, l'étudiant écrit.
 #   4. « Collocations / idioms / expressions » : toujours écrites, jamais de question à choix ; au premier rattrapage,
@@ -109,7 +109,7 @@ with sync_playwright() as p:
     until(page, "!document.querySelector('[data-preview=image]').hidden"); assert lit.is_visible() and not lit.locator('input').is_checked(), 'avec une image : la case apparaît'
     page.click('form[data-submit=card] [data-action=clear][data-key=image]'); assert not lit.is_visible(), 'image retirée : la case disparaît'
     page.set_input_files('input[data-file=image]', img); until(page, "!document.querySelector('[data-preview=image]').hidden"); assert lit.is_visible()
-    assert flat(lit.locator('label').inner_text()) == 'Cette image montre le sens littéral'
+    assert flat(lit.locator('label').inner_text()) == "Cette image montre les mots de l'expression"
     sel.select_option('nom'); assert not lit.is_visible(), 'la case suit la catégorie'
     sel.select_option('proverbe'); assert lit.is_visible()
     sel.select_option('expression'); lit.locator('input').check()

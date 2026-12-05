@@ -1,6 +1,6 @@
 // Pachynapse — lecture des paquets de fiches (CSV) et modèle de données.
 import { norm, noAcc, heads, clozes, unmark, unheld, mentionFinder } from './match.js';
-import { kindOf, takesHolder, kindAllowed, choosable, KIND_GROUPS } from './kinds.js';
+import { kindOf, takesHolder, kindAllowed, choosable, longUnit, KIND_GROUPS } from './kinds.js';
 import { LIMITS } from './levels.js';
 
 export function hash(s) {
@@ -56,6 +56,7 @@ const COLUMNS = [
   [/^(?:faux[- ]amis?|false friends?|falsos? amigos?)\s*(?:[:(-]\s*)?(?:autre mot|other word|otra palabra)\)?$/, 'ff:alt'],
   [/^(?:faux[- ]amis?|false friends?|falsos? amigos?)(?:\s*(?:[:(-]\s*)?(?:mot trompeur|mot|word|palabra)\)?)?$|^(?:mot trompeur|misleading word|palabra enga[nñ]osa)$/, 'ff:word'],
   [/^(image litt[ée]rale|sens litt[ée]ral|litt[ée]ral|literal|literal image|imagen literal)$/, 'literal'],
+  [/^(aussi apr[èe]s(?: la particule)?|deux ordres|either|both orders|ambos [oó]rdenes)$/, 'either'],
   [/^(situation|contexte|context|situación|situacion)$/, 'situation'],
   [/^(distracteurs?|distractors?|distractores?|mots pi[eè]ges?|pi[eè]ges?)$/, 'distractors'],
 ];
@@ -171,8 +172,9 @@ function tidyCard(c) {
   if (!Array.isArray(c.examples)) c.examples = [];      // stockage abîmé ou modifié à la main : jamais une chaîne à la place d'une liste
   if (c.translations !== undefined && (typeof c.translations !== 'object' || c.translations === null || Array.isArray(c.translations))) c.translations = {};
   for (const k of TEXTS) if (c[k] !== undefined && typeof c[k] !== 'string') delete c[k]; else if (c[k]) c[k] = cut(c[k], DECK_LIMITS[k] * 4);     // coupe large avant décodage
-  // « Cette image montre le sens littéral » : vrai ou absent, rien d'autre. Un tableur l'écrit « oui », « yes », « sí », « x ».
+  // « Cette image montre les mots de l'expression » : vrai ou absent, rien d'autre. Un tableur l'écrit « oui », « yes », « sí », « x ».
   if (c.literal === true || (typeof c.literal === 'string' && /^(?:oui|yes|s[ií]|true|vrai|x|1)$/i.test(c.literal.trim()))) c.literal = true; else delete c.literal;
+  if (c.either === true || (typeof c.either === 'string' && /^(?:oui|yes|s[ií]|true|vrai|x|1)$/i.test(c.either.trim()))) c.either = true; else delete c.either;      // le complément va aussi après la particule (verbe à particule anglais)
   const fix = v => (typeof v === 'string' && v.includes('&') ? decode(v) : v);
   for (const k of TEXTS) if (c[k]) c[k] = cut(fix(c[k]), DECK_LIMITS[k]);
   { const f = normFriends(c.falseFriend); if (f) c.falseFriend = f; else delete c.falseFriend; }      // faux amis : liste contrôlée, ou rien
@@ -567,7 +569,13 @@ export function audit(deck) {
   const named = ids => [...new Set(ids)].map(id => deck.byId?.[id]?.bare).filter(Boolean).join(', '), E = c => c.echoes || { ex: [] };
   const allEcho = deck.cards.filter(c => c.examples.length && E(c).ex.length === c.examples.length && E(c).ex.every(x => x.length));
   add('auEchoAll', allEcho, false, allEcho.map(c => `${c.bare} (${named(E(c).ex.flat())})`));
-  add('auNoSituation', deck.cards.filter(c => !c.situation), false);
+  // Une phrase toute faite se demande à partir de sa situation : sans elle, l'étudiant n'a que la définition.
+  const isLine = c => !!c.pos && kindOf(c) === 'formule';
+  add('auLineNoSit', deck.cards.filter(c => isLine(c) && !c.situation), false);
+  add('auNoSituation', deck.cards.filter(c => !c.situation && !isLine(c)), false);
+  // Expressions et proverbes s'écrivent toujours en entier : au-delà d'une fiche sur cinq (et de quatre fiches), le paquet
+  // demande beaucoup d'écriture. Décision du 5 décembre 2026 : l'enseignant est prévenu, avec ce qu'il peut faire.
+  { const longs = deck.cards.filter(c => !!c.pos && longUnit(kindOf(c))); add('auManyLong', longs.length > 4 && longs.length * 5 > deck.cards.length ? longs : [], false); }
   // Une fiche toujours écrite (expression, mot + préposition) n'a pas besoin de mots pièges : pas de conseil sans action possible.
   add('auNoTraps', deck.cards.filter(c => !(c.distractors || []).length && !(c.pos && !choosable(kindOf(c)))), false);
   return out;
@@ -625,7 +633,7 @@ export function deckFromJSON(text, name, level, confirmed = false) {
     translations: Object.fromEntries(Object.entries(c.translations && typeof c.translations === 'object' ? c.translations : {}).filter(([k, v]) => safeKey(k) && str(v))),
     examples: (Array.isArray(c.examples) ? c.examples : []).filter(str), theme: str(c.theme) || undefined, register: str(c.register) || undefined,
     family: str(c.family) || undefined, ipa: str(c.ipa) || undefined, image: imgRef(c.image) || undefined, image2: imgRef(c.image2) || undefined, audio: safeAudio(c.audio) || undefined, extra: {},
-    sheet: SHEET.test(str(c.sheet)) ? c.sheet : undefined, sheet2: SHEET.test(str(c.sheet2)) ? c.sheet2 : undefined, pos: str(c.pos) || undefined, literal: c.literal === true || undefined, falseFriend: normFriends(c.falseFriend ?? c.falseFriends ?? c.fauxAmi ?? c.fauxAmis, confirmed), gender: str(c.gender) || str(c.genre) || undefined, doubt: str(c.doubt) || str(c.doute) || undefined,
+    sheet: SHEET.test(str(c.sheet)) ? c.sheet : undefined, sheet2: SHEET.test(str(c.sheet2)) ? c.sheet2 : undefined, pos: str(c.pos) || undefined, literal: c.literal === true || undefined, either: c.either === true || undefined, falseFriend: normFriends(c.falseFriend ?? c.falseFriends ?? c.fauxAmi ?? c.fauxAmis, confirmed), gender: str(c.gender) || str(c.genre) || undefined, doubt: str(c.doubt) || str(c.doute) || undefined,
     marks: Array.isArray(c.marks) ? c.marks.map(m => (Array.isArray(m) && m.length === 2 ? [+m[0], +m[1]] : null)) : undefined, situation: str(c.situation) || undefined, distractors: (Array.isArray(c.distractors) ? c.distractors : []).filter(str),
   })).filter(c => c.definition || Object.keys(c.translations).length);
   if (cards.length < 3) throw new Error('too-few');

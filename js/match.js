@@ -65,6 +65,83 @@ export function variants(word, holds = false) {
   return [...out];
 }
 
+// ---------- Réponses écrites d'une fiche à mot d'attente (5 décembre 2026) ----------
+// variants dit ce qui est écrit sur la fiche ; answers dit tout ce qu'un étudiant peut écrire de JUSTE à sa place. Ce qui
+// s'ajoute, pour une fiche dont la catégorie admet un mot d'attente (holds) :
+// - plusieurs mots d'attente (« to put someone off something ») : toutes les écritures de chacun (« sb », « sth »), ensemble ;
+// - en anglais, un pronom à la place du mot d'attente (« turn it on », « look after him ») : les deux grammaires lues
+//   (Larreya et Rivière, 22.6 ; McCarthy et O'Dell, unités 1 et 3) placent le pronom là où la fiche écrit son complément ;
+// - either (case de l'enseignant) : le complément se place aussi après la particule (« turn on something »), jamais un pronom
+//   (« turn on it » reste une erreur) ;
+// - une fiche écrite sans mot d'attente et qui finit par une préposition (« Penser à », « To look after », « Fier de ») :
+//   le mot d'attente ajouté par l'étudiant (« penser à quelqu'un ») n'est pas une erreur. Liste fermée de prépositions par
+//   langue : après « embaucher » ou « to break down », rien ne dit qu'un complément suit, et « dormir quelqu'un » ne doit
+//   pas être compté juste. « on », « up », « off », « in », « out », « down » n'y sont pas : ce sont aussi des particules
+//   de verbes sans complément (« to go on »). Aucun pronom n'est ajouté là.
+// En français et en espagnol, aucun pronom n'est accepté : « penser à lui » est juste, « téléphoner à lui » ne l'est pas, et
+// l'application n'a pas de quoi les distinguer. Ces formes ne servent qu'à juger une réponse, jamais à chercher le mot
+// dans une phrase (heads) : « them » ou « that » y masqueraient un mot ordinaire.
+const PRONOUNS = ['me', 'you', 'him', 'her', 'it', 'us', 'them', 'this', 'that'];
+const EN_HOLDERS = new Set([...HOLDERS[0], ...HOLDERS[1]]);
+const TAILS = { en: [...HOLDERS[0], ...HOLDERS[1]], fr: [...HOLDERS[2], ...HOLDERS[3]], es: [...HOLDERS[4], ...HOLDERS[5]] };
+const SLOT = new RegExp('\\s(?:' + HOLDERS.flat().sort((a, b) => b.length - a.length).map(h => h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\.?(?=\\s|$)', 'g');
+const LAST_PREP = { fr: new Set(['à', 'de', 'en', 'sur', 'avec', 'pour', 'contre', 'chez', 'par', 'dans', 'sans', 'vers', 'sous', 'envers', 'après']),
+  en: new Set(['after', 'at', 'for', 'from', 'into', 'of', 'to', 'with', 'about', 'against', 'upon', 'towards', 'without']),
+  es: new Set(['a', 'de', 'en', 'con', 'por', 'para', 'sobre', 'contra', 'sin', 'hacia']) };
+const ANSWER_CAP = 600;      // jamais plus de formes qu'un téléphone n'en compare en un instant
+export function answers(word, holds = false) {
+  word = String(word ?? '').slice(0, 400);      // une fiche est coupée à 200 caractères à l'import : cette coupe ne dépend pas de l'appelant
+  const base = variants(word, holds);
+  if (!holds) return base;
+  const { lang = '', either = false } = typeof holds === 'object' ? holds : {}, L = String(lang).slice(0, 2);
+  const out = new Set(base), add = v => { if (out.size < ANSWER_CAP) out.add(v.replace(/\s+/g, ' ').trim()); };
+  for (const v of variants(word, false)) {
+    const slots = [...v.matchAll(SLOT)].map(m => ({ at: m.index, end: m.index + m[0].length, text: m[0].trim().replace(/\.$/, '') }));
+    if (!slots.length) { if (LAST_PREP[L]?.has(v.slice(v.lastIndexOf(' ') + 1))) for (const h of TAILS[L]) add(v + ' ' + h); continue; }
+    if (slots.length > 3) continue;      // une vraie fiche porte un ou deux mots d'attente : au-delà, seules les formes de la fiche valent
+    const same = t => HOLDERS.find(set => set.includes(t)) || [t], pron = t => (L === 'en' && EN_HOLDERS.has(t) ? PRONOUNS : []);
+    const pieces = []; let pos = 0;
+    for (const sl of slots) { pieces.push(v.slice(pos, sl.at)); pos = sl.end; }
+    const tail = v.slice(pos), last = slots.length - 1;
+    // Toutes les écritures, chaque mot d'attente à sa place. Avec « either », le pronom ne va jamais après la particule.
+    const fill = (i, acc) => {
+      if (out.size >= ANSWER_CAP) return;      // un paquet forgé (« x someone someone someone… ») ne lance pas une exploration sans fin
+      if (i === slots.length) { add(acc + tail); return; }
+      const endSlot = i === last && !tail.trim();
+      for (const h of [...same(slots[i].text), ...(either && endSlot ? [] : pron(slots[i].text))]) fill(i + 1, acc + pieces[i] + ' ' + h);
+    };
+    fill(0, '');
+    if (either && L === 'en' && slots.length === 1) {
+      const pre = pieces[0].trim(), post = tail.trim(), t = slots[0].text;
+      if (post) for (const h of same(t)) add(pre + ' ' + post + ' ' + h);                       // « turn something on » → « turn on something »
+      else { const cut = pre.lastIndexOf(' '); if (cut > 0) for (const h of [...same(t), ...pron(t)]) add(pre.slice(0, cut) + ' ' + h + pre.slice(cut)); }      // « turn on something » → « turn something on », « turn it on »
+    }
+  }
+  return [...out];
+}
+
+// La réponse est-elle le mot de la fiche à une AUTRE forme (« embauché » pour « embauchent », « tombé dans les pommes »
+// pour « tombées dans les pommes ») ? Même repérage que dans les phrases d'exemple (début commun du mot, voir sameWord),
+// et il faut que TOUTE la réponse soit ce mot : « j'ai embauché » ou « embaucher vite » ne sont pas une forme du mot.
+// known : les formes que le paquet montre ailleurs (les autres phrases de la fiche), pour les verbes irréguliers.
+export function otherForm(input, word, holds = false, known = []) {
+  word = String(word ?? '').slice(0, 400);
+  const typed = clean(seen(String(input))).replace(PUNCT, ' ').replace(/\s+/g, ' ').trim();
+  if (!typed || typed.length > 200) return false;
+  const k = v => noAcc(norm(String(v)));
+  if (known.some(f => k(f) === k(typed))) return true;
+  const T = tokens(typed);
+  for (const part of String(word).split(/\s+\/\s+/)) {
+    const base = part.replace(/\s\([^)]*\)/g, '').replace(/\(([^)\s]+)\)/g, '').trim();
+    if (/…|\.\.\./.test(base)) continue;
+    const hs = noArt(holds ? unheld(norm(base)) : norm(base)).split(' ').filter(Boolean);
+    if (hs.length !== T.length) continue;
+    const r = findRun(T, hs, 0, false);
+    if (r && r.start === T[0].i && r.next === T.length) return true;
+  }
+  return false;
+}
+
 // Mots-noyaux d'une fiche, sans article : servent à repérer le mot dans les exemples.
 export function heads(word, holds = false) {
   return [...new Set(variants(word, holds).map(noArt))];

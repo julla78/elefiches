@@ -832,7 +832,7 @@ const kindOptions = (lang, current, first) => {
 // Ligne sous le champ « Catégorie » : l'exemple de la catégorie choisie, redit là où l'enseignant regarde après son choix ;
 // et, pour une catégorie qui n'a jamais de question à choix, ce que ce choix change pour l'étudiant.
 const kindLine = (k, lang) => { const ex = k && k !== 'autre' ? kindExample(k, lang) : ''; return ex ? `${t('kindEx')} <span lang="${esc(String(lang || '').slice(0, 2))}">${esc(ex)}</span>${choosable(k) ? '' : `<br>${t('kindWritten')}`}` : ''; };
-// La case « Cette image montre le sens littéral » n'a de sens que s'il y a une image, et pour une expression ou un proverbe.
+// La case « Cette image montre les mots de l'expression » n'a de sens que s'il y a une image, et pour une expression ou un proverbe.
 // Image par forme : la seconde image n'est proposée que pour un NOM à deux formes (« un serveur / une serveuse ») ; l'enseignant
 // ne la donne que si le mot désigne une personne (l'appli ne le devine pas). Rend la seconde forme, ou '' s'il n'y en a pas.
 const pairOf = (word, pos, lang) => { const f = kindOf({ pos }) === 'nom' ? formsOf({ word, pos }, lang) : []; return f.length === 2 ? f.map(x => x.text) : ['', '']; };
@@ -844,6 +844,9 @@ function syncSecond(form) {
   box.hidden = !second; if (second) { box.querySelector('legend').textContent = t('fImg2', second); box.querySelector('input[type=file]').setAttribute('aria-label', t('fImg2', second)); }
   const one = form.querySelector('[data-img1]'); if (one) one.textContent = second ? t('fImg2', pairOf(form.word?.value || '', form.pos?.value || '', editing()?.lang)[0]) : t('fImg');      // avec deux images, chacune dit sa forme
 }
+// Case « Le complément se place aussi après la particule » : seulement pour un « prepositional & phrasal verb » d'un paquet
+// d'anglais. C'est l'enseignant qui le dit : l'application ne devine pas si « turn on the light » se dit.
+const eitherFits = (lang, kind) => String(lang || '').slice(0, 2) === 'en' && kind === 'verbe prépositionnel';
 function syncLiteral(form) { const lit = form?.querySelector('[data-literal]'); if (lit) lit.hidden = !(S.draft?.image && canBeLiteral(kindOf({ pos: form.pos?.value }))); }
 const kindHelp = lang => `<details class="more kindhelp"><summary>${t('kindHelp')}</summary><p class="sethint">${t('kindHelpNote')}</p>${kindsFor(lang).map(([g, ks]) => `<h3>${t('posGroup_' + g)}</h3>
   <dl class="kinds">${ks.map(k => `<dt${kindVariant(k, lang) !== k ? ` lang="${esc(String(lang).slice(0, 2))}"` : ''}>${cap(kindName(k, lang))}</dt>${Object.hasOwn(STR.fr, 'posDef_' + kindVariant(k, lang)) ? `<dd>${t('posDef_' + kindVariant(k, lang))}</dd>` : Object.hasOwn(STR.fr, 'posDef_' + k) ? `<dd>${t('posDef_' + k)}</dd>` : ''}${kindExample(k, lang) ? `<dd class="ex" lang="${esc(lang)}">${esc(kindExample(k, lang))}</dd>` : ''}`).join('')}</dl>`).join('')}</details>`;
@@ -1285,6 +1288,8 @@ function cardView() {
       <label>${t('fPos')} <select name="pos" data-pos>${kindOptions(d.lang, c.pos ? kindOf(c) : '', t('posAuto', isNew ? '…' : guessed))}</select></label>
       <p class="sethint kindline" data-kindline${c.pos && kindLine(kindOf(c), d.lang) ? '' : ' hidden'}>${c.pos ? kindLine(kindOf(c), d.lang) : ''}</p>
       <p class="sethint">${t('fPosHint')}</p>
+      <div data-either${eitherFits(d.lang, c.pos ? kindOf(c) : '') ? '' : ' hidden'}><label class="pick"><input type="checkbox" name="either"${c.either === true ? ' checked' : ''}> <span>${t('fEither')}</span></label>
+      <p class="sethint">${t('fEitherHint')}</p></div>
       <label class="pick" data-also${c.pos && dualOf(kindOf(c)) ? '' : ' hidden'}><input type="checkbox" name="also"${alsoOf(c) ? ' checked' : ''}> <span>${t(c.pos && dualOf(kindOf(c)) === 'verbe' ? 'fAlsoVerb' : 'fAlsoAux')}</span></label>
       ${GENDERED_LANGS.includes(d.lang) ? `<label>${t('fGender')} <select name="gender">${[['', art ? t('genArt', t('gen_' + art)) : t('genNone')], ['m', t('gen_m')], ['f', t('gen_f')], ['mf', t('gen_mf')]].map(([v, label]) => opt(v, c.gender || '', label)).join('')}</select></label>
       <p class="sethint">${t('fGenderHint')}</p>` : ''}
@@ -1338,7 +1343,7 @@ async function saveCard(form) {
   const friend = friends.length ? friends : undefined;
   const data = { word: v('word'), definition: v('definition') || undefined, translations, examples: v('examples').split(/\n+/).map(x => x.trim()).filter(Boolean),
     situation: v('situation') || undefined, distractors: v('distractors').split('|').map(x => x.trim()).filter(Boolean),
-    theme: v('theme') || undefined, register: v('register') || undefined, family: v('family') || undefined, ipa: v('ipa') || undefined, pos: withAlso(v('pos'), !!form.also?.checked) || undefined, gender: v('gender') || undefined, doubt: v('doubt') || undefined, falseFriend: friend, literal: (!!form.literal?.checked && !!safeUrl(S.draft.image) && canBeLiteral(kindOf({ pos: v('pos') }))) || undefined,
+    theme: v('theme') || undefined, register: v('register') || undefined, family: v('family') || undefined, ipa: v('ipa') || undefined, pos: withAlso(v('pos'), !!form.also?.checked) || undefined, gender: v('gender') || undefined, doubt: v('doubt') || undefined, falseFriend: friend, either: (!!form.either?.checked && eitherFits(d.lang, kindOf({ pos: v('pos') }))) || undefined, literal: (!!form.literal?.checked && !!safeUrl(S.draft.image) && canBeLiteral(kindOf({ pos: v('pos') }))) || undefined,
     image: safeUrl(S.draft.image) || undefined, image2: (secondOf(v('word'), v('pos'), d.lang) && safeUrl(S.draft.image2)) || undefined, audio: safeAudio(S.draft.audio) || undefined };
   d.demo = false;      // une fiche modifiée : ce n'est plus la démonstration d'origine, elle ne sera jamais remplacée
   const old = d.byId[S.cardId];
@@ -1875,10 +1880,10 @@ function activityView(step, lang) {
       ${fb || a.type === 'number' ? '' : keyRow(S.session.deck, lang)}
       ${L.again && !fb ? `<p class="again" role="status">${againText(L)}</p>` : ''}
       ${fb ? '' : `<div class="row"><button class="primary">${t('validate')}</button>${skip}</div>`}</form>`;
-    if (a.type === 'cloze-type') body = `<p class="question">${t(canBeLiteral(a.kind) ? 'qClozeLong' : 'qClozeType')}</p>${sentence(a.cloze, lang, !!fb)}${hint}${typed}`;
+    if (a.type === 'cloze-type') body = `<p class="question">${t(canBeLiteral(a.kind) || a.wide ? 'qClozeLong' : 'qClozeType')}</p>${sentence(a.cloze, lang, !!fb)}${hint}${typed}`;
     else if (a.type === 'listen-type') body = `<p class="question">${t('qListenType')}</p>${ear}${typed}${quiet}`;
     else if (a.type === 'situation-type') body = `<p class="question">${t('qSitType')}</p>${qPic()}<p class="situation">${esc(a.situation)}</p>${sentence(a.cloze, lang, !!fb)}${typed}`;
-    else if (a.type === 'type') body = `<p class="question">${a.ask === 'm' || a.ask === 'f' ? t(a.art ? 'qTypeArtAsk' : 'qTypeAsk', `<b class="formword">${t('ask_' + a.ask)}</b>`) : t(a.art ? 'qTypeArt' : a.kind === 'proverbe' ? 'qTypeProverb' : a.kind === 'expression' ? 'qTypeExpr' : 'qType')}</p>${qIllus()}${sense(card, lang, 'def big')}${typed}`;
+    else if (a.type === 'type') body = `<p class="question">${a.ask === 'm' || a.ask === 'f' ? t(a.art ? 'qTypeArtAsk' : 'qTypeAsk', `<b class="formword">${t('ask_' + a.ask)}</b>`) : t(a.situation ? 'qSitType' : a.art ? 'qTypeArt' : a.kind === 'proverbe' ? 'qTypeProverb' : a.kind === 'expression' ? 'qTypeExpr' : a.kind === 'formule' ? 'qTypeLine' : 'qType')}</p>${qIllus()}${a.situation ? `<p class="situation">${esc(a.situation)}</p>` : sense(card, lang, 'def big')}${typed}`;
     else body = `<p class="question">${t('qNumber')}</p><h2 class="word" lang="${lang}">${esc(card.bare)} ${listenBtn(card)}</h2>${typed}`;
   }
   return `<div class="card study" style="--th:${hue(card.theme)}">${body}</div>${fb ? feedbackView(step, lang) : ''}`;
@@ -2094,7 +2099,7 @@ function typeKey(b) {
 // l'étudiant ne corrige pas l'un et échoue sur l'autre.
 function againText(L) {
   const art = L.article === 'wrong' ? 'wrong' : L.article === 'missing' ? 'missing' : '';
-  const main = L.form ? t(L.form === 'm' || L.form === 'f' ? 'tryForm_' + L.form : 'tryForm')
+  const main = L.shape ? t('tryShape') : L.form ? t(L.form === 'm' || L.form === 'f' ? 'tryForm_' + L.form : 'tryForm')
     : L.accent ? (L.slip && L.slip !== 'accent' ? t('tryChar', esc(L.slip)) : t('tryAccent')) + (L.cap ? ' ' + t('tryCap') : '')
     : art ? '' : t('tryAgain');
   return main ? main + (art ? ' ' + t(art === 'wrong' ? 'alsoArtWrong' : 'alsoArtMissing') : '') : t(art === 'wrong' ? 'tryArtWrong' : 'tryArtMissing');
@@ -2112,7 +2117,7 @@ function submitTyped(value) {
   if (formOnly && r.retry && r.form) r = { ok: false, near: true };
   // Mesure locale : secondes entre l'affichage d'une question écrite et sa première validation (vraie séance, hors nombres).
   if (!L.again && S.stepAt && !S.session.challenge && !S.session.placement && a.type !== 'number') addWrite(S.measure, Date.now() - S.stepAt);
-  if (r.retry) { S.local = { again: true, accent: r.accent, slip: r.slip, cap: r.cap, article: r.article, form: r.form, value }; sfx('steps'); return render(); }
+  if (r.retry) { S.local = { again: true, accent: r.accent, slip: r.slip, cap: r.cap, article: r.article, form: r.form, shape: r.shape, value }; sfx('steps'); return render(); }
   const extra = { typed: value, shown: a.cloze ? a.answer : S.step.card.word };
   // a.aided : l'aide graduée a donné les initiales ou les premiers mots (rattrapage d'une expression ou d'un proverbe) ; la réussite compte comme aidée.
   if (r.ok && (!L.again || formOnly) && !a.aided) return ask({ ok: true, note: r.note }, extra);
@@ -2578,6 +2583,7 @@ app.addEventListener('change', e => {
   if (e.target.dataset.pos !== undefined) {      // la case « aussi… » n'existe que pour un verbe, un auxiliaire ou un modal
     const box = e.target.form?.querySelector('[data-also]'), dual = dualOf(e.target.value);
     if (box) { box.hidden = !dual; box.querySelector('input').checked = false; if (dual) box.querySelector('span').textContent = t(dual === 'verbe' ? 'fAlsoVerb' : 'fAlsoAux'); }
+    { const ei = e.target.form?.querySelector('[data-either]'); if (ei) ei.hidden = !eitherFits(editing()?.lang, e.target.value); }      // la case de la particule : verbes à particule anglais seulement
     syncSecond(e.target.form);       // la seconde image suit la catégorie et le mot
     syncLiteral(e.target.form);      // la case de l'image littérale suit la catégorie et l'image ; la coche est gardée si l'on ne fait que traverser une autre catégorie, l'enregistrement la retire pour un nom ou sans image
     const line = e.target.form?.querySelector('[data-kindline]'), text = e.target.value ? kindLine(kindOf({ pos: e.target.value }), editing()?.lang) : '';
